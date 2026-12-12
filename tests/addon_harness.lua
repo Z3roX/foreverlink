@@ -389,6 +389,91 @@ C_Container = {
     return items[slot]
   end,
 }
+local hearthClock, hearthBind, hearthReads = 100.6, "Fixture Inn", 0
+if scenario == "hearthstone" then
+  function GetTime() return hearthClock end
+  function GetBindLocation() return hearthBind end
+  C_Container.GetItemCooldown = function(id)
+    assert(id == 6948)
+    hearthReads = hearthReads + 1
+    return 95, 65, 1
+  end
+end
+local travelBags, travelEquipped, spellCooldownReads
+if scenario:match("^travel%-") then
+  travelBags = {6948}
+  function GetTime() return hearthClock end
+  function GetBindLocation() return hearthBind end
+  C_Container.GetContainerNumSlots = function(bag) return bag == 0 and #travelBags or 0 end
+  C_Container.GetContainerItemInfo = function(_, slot)
+    local id = travelBags[slot]
+    if id then return {itemID = id, stackCount = id == 17031 and 2 or 1} end
+  end
+  local getItemInfo = C_Item.GetItemInfo
+  C_Item.GetItemInfo = function(id)
+    local names = {[6948] = "Hearthstone", [18984] = "Dimensional Ripper - Everlook", [18986] = "Ultrasafe Transporter: Gadgetzan"}
+    if names[id] then return names[id] end
+    return getItemInfo(id)
+  end
+  C_Container.GetItemCooldown = function(id)
+    if id == 6948 then return 0, 0, 1 end
+    if id == 18984 then return 90, 132, 1 end
+  end
+  function GetItemCooldown(id) if id == 18986 then return 0, 0, 1 end end
+end
+if scenario == "travel-engineer" then
+  travelBags, travelEquipped = {18986, 260822}, 18984
+  local inventoryItemID = GetInventoryItemID
+  function GetInventoryItemID(unit, slot)
+    if slot == 13 then return travelEquipped end
+    return inventoryItemID(unit, slot)
+  end
+  function GetInventoryItemCooldown(unit, slot)
+    assert(unit == "player" and slot == 13)
+    if travelEquipped == 18986 then return 110.6, 30, 1 end
+    return 0, 0, 1
+  end
+elseif scenario == "travel-mage" then
+  travelBags, spellCooldownReads = {17031}, 0
+  Enum = {SpellBookSpellBank = {Player = 0, Pet = 1}, SpellBookItemType = {Spell = 1, FutureSpell = 2, Flyout = 4}}
+  local book = {
+    {itemType = 4, actionID = 101},
+    {itemType = 1, spellID = 1297659, name = "Teleport: Dalaran"},
+    {itemType = 2, spellID = 11419, name = "Portal: Darnassus"},
+  }
+  C_SpellBook = {
+    GetNumSpellBookSkillLines = function() return 1 end,
+    GetSpellBookSkillLineInfo = function() return {name = "Arcane", itemIndexOffset = 0, numSpellBookItems = #book} end,
+    GetSpellBookItemInfo = function(slot, bank) if bank == 0 then return book[slot] end end,
+  }
+  function GetFlyoutInfo(id) if id == 101 then return "Travel", "", 3, true end end
+  function GetFlyoutSlotInfo(id, slot)
+    assert(id == 101)
+    return unpack(({ {3561, 3561, true, "Teleport: Stormwind"}, {11416, 11416, true, "Portal: Ironforge"},
+      {3567, 3567, false, "Teleport: Orgrimmar"} })[slot])
+  end
+  C_Spell.GetSpellCooldown = function(id)
+    assert(id == 3561 or id == 11416 or id == 1297659, "unexpected spell cooldown query")
+    spellCooldownReads = spellCooldownReads + 1
+    if id == 3561 then return {startTime = 100, duration = 12, isEnabled = true} end
+    if id == 11416 then return {startTime = 0, duration = 0, isEnabled = true} end
+  end
+  function GetSpellCooldown(id) if id == 1297659 then return 0, 0, 1 end end
+elseif scenario == "travel-shaman" or scenario == "travel-druid" then
+  local id, name = 556, "Astral Recall"
+  if scenario == "travel-druid" then id, name = 18960, "Teleport: Moonglade" end
+  local spellbookItem, spellbookName = GetSpellBookItemInfo, GetSpellBookItemName
+  function GetSpellTabInfo() return "Travel", 1, 0, 1 end
+  function GetSpellBookItemInfo(i, book)
+    if book == "pet" then return spellbookItem(i, book) end
+    return "SPELL", id
+  end
+  function GetSpellBookItemName(i, book)
+    if book == "pet" then return spellbookName(i, book) end
+    return name
+  end
+  function GetSpellCooldown(spell) if spell == id then return 0, 0, 1 end end
+end
 -- Container layouts. Forever: reagent bag after the four bags, then numbered character bank tabs and no
 -- legacy bank container. Classic Era: bank container -1 plus six bank bags after the four bags.
 local containers
@@ -570,6 +655,59 @@ local function drain() while #timers > 0 do local t = table.remove(timers, 1); t
 fire("ADDON_LOADED", "ForeverLink")
 fire("PLAYER_ENTERING_WORLD")
 drain()
+if scenario == "hearthstone" then
+  assert(hearthReads == 1, "initial sync should read the hearthstone cooldown")
+  assert(createdFrames[1].events.BAG_UPDATE_COOLDOWN and createdFrames[1].events.HEARTHSTONE_BOUND)
+  now, hearthClock = now + 10, hearthClock + 10
+  for _ = 1, 4 do fire("BAG_UPDATE_COOLDOWN") end
+  assert(hearthReads == 1 and #timers == 2, "cooldown updates should coalesce per collector")
+  drain()
+  assert(hearthReads == 2, "one read for the cooldown event burst")
+
+  now, hearthBind = now + 60, "Fixture Harbor"
+  C_Container.GetItemCooldown = function() error("unavailable") end
+  function GetItemCooldown(id)
+    assert(id == 6948)
+    return 0, 0, 1
+  end
+  fire("HEARTHSTONE_BOUND")
+  drain()
+
+  now = now + 1
+  function GetItemCooldown() return 0, 0, 0 end
+  fire("BAG_UPDATE_COOLDOWN")
+  drain()
+end
+if scenario == "travel-engineer" then
+  now, hearthClock = now + 10, hearthClock + 10
+  travelBags[1], travelEquipped = 18984, 18986
+  fire("BAG_UPDATE_DELAYED")
+  fire("PLAYER_EQUIPMENT_CHANGED", 13)
+  drain()
+  now, hearthClock = now + 31, hearthClock + 31
+  fire("BAG_UPDATE_COOLDOWN")
+  drain()
+  now = now + 1
+  table.remove(travelBags, 1)
+  fire("BAG_UPDATE_DELAYED")
+  drain()
+elseif scenario == "travel-mage" then
+  local initialReads = spellCooldownReads
+  assert(initialReads >= 3, "initial sync should read the learned teleport spells")
+  now, hearthClock = now + 12, hearthClock + 12
+  for _ = 1, 4 do fire("SPELL_UPDATE_COOLDOWN") end
+  assert(#timers == 1 and spellCooldownReads == initialReads, "spell cooldown updates should coalesce")
+  drain()
+  assert(spellCooldownReads == initialReads + 3, "unexpected extra travel read")
+  now = now + 1
+  travelBags[#travelBags + 1] = 17032
+  fire("BAG_UPDATE_DELAYED")
+  drain()
+elseif scenario == "travel-hearth" or scenario == "travel-shaman" then
+  now, hearthBind = now + 1, "Fixture Harbor"
+  fire("HEARTHSTONE_BOUND")
+  drain()
+end
 if scenario == "secret-chat" then
   assert(chatWrites == 0, "world entry used the disabled visible chat sink")
   SlashCmdList.FOREVERLINK("probe")

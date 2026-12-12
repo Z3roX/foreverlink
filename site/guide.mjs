@@ -258,6 +258,95 @@ export function connectFlow(t, {ids, logos, appHref, mcpUrl, tag = 'h3', guide =
   ${approvalBlock(lang, tag)}`
 }
 
+// The addon on its own, from download to asking out loud. In-game steps are drawn, not screenshots.
+const addonCopy = {
+  en: {
+    link: 'Get the addon',
+    title: 'The ForeverLink <em>addon</em>',
+    line: 'Works with WoW Forever only, for now.',
+    get: 'Download <em>the addon</em>',
+    getLine: 'Easiest: the ForeverLink client installs the addon too.',
+    sites: 'Or get it from an addon site. Choose the <strong>Forever</strong> game version.',
+    manual: 'Install by hand',
+    manualLines: releases => [
+      `Download <strong>ForeverLink-v…-forever.zip</strong> from <a href="${releases}">GitHub Releases</a>. Unzip it into the AddOns folder, so the <code>ForeverLink</code> folder holds <code>ForeverLink.toc</code>.`,
+      'Windows: <code>C:\\Program Files (x86)\\World of Warcraft\\_forever_\\Interface\\AddOns\\ForeverLink\\</code>',
+      'Mac: <code>/Applications/World of Warcraft/_forever_/Interface/AddOns/ForeverLink/</code>',
+    ],
+    enable: 'Turn it on <em>in game</em>',
+    enableLine: 'On the character screen, click <strong>AddOns</strong> and tick <strong>ForeverLink</strong>. Log in and type <code>/reload</code>.',
+    enableNote: 'Type <code>/flk</code> to see the addon version. Settings: Esc → Options → AddOns → ForeverLink, or <code>/flk settings</code>. The in-game picture guide opens at login until you finish it.',
+    art: 'AddOns',
+    client: 'Install the <em>ForeverLink client</em>',
+    clientLine: 'Addons can’t go online, so the client passes your data to your AI. Installed the addon with the client? Skip this.',
+    clientAction: 'Install steps',
+    connect: 'Add ForeverLink <em>in ChatGPT</em>',
+    connectLine: 'Then approve the connection on the computer you play on. Other AI apps work too.',
+    connectAction: 'How to add it',
+    voice: 'Turn on Voice <em>and ask</em>',
+    voiceLine: 'Start a new chat, type <code>@</code> and pick ForeverLink, then tap the Voice button next to the message box.',
+    voiceAction: 'Watch the demo',
+  },
+  zh: {
+    link: '下载插件',
+    title: 'ForeverLink <em>插件</em>',
+    line: '目前只支持《魔兽世界：无限》。',
+    get: '下载<em>插件</em>',
+    getLine: '推荐用 ForeverLink 客户端安装，插件会一起装好。',
+    sites: '也可以从插件网站下载，游戏版本选 <strong>Forever</strong>。',
+    manual: '手动安装',
+    manualLines: releases => [
+      `从 <a href="${releases}">GitHub Releases</a> 下载 <strong>ForeverLink-v…-forever.zip</strong>，解压到 AddOns 文件夹，确保 <code>ForeverLink</code> 文件夹里有 <code>ForeverLink.toc</code>。`,
+      'Windows：<code>C:\\Program Files (x86)\\World of Warcraft\\_forever_\\Interface\\AddOns\\ForeverLink\\</code>',
+      'Mac：<code>/Applications/World of Warcraft/_forever_/Interface/AddOns/ForeverLink/</code>',
+    ],
+    enable: '在游戏里<em>启用插件</em>',
+    enableLine: '在角色选择界面点「插件」，勾选 <strong>ForeverLink</strong>。进入游戏后输入 <code>/reload</code>。',
+    enableNote: '输入 <code>/flk</code> 会显示插件版本。设置在 Esc →「选项」→「插件」→ ForeverLink，或输入 <code>/flk settings</code>。登录时会打开游戏内图文教程，看完就不再弹出。',
+    art: '插件',
+    client: '安装 <em>ForeverLink 客户端</em>',
+    clientLine: '插件不能联网，要靠客户端把数据交给 AI。用客户端装的插件，可以跳过这步。',
+    clientAction: '安装步骤',
+    connect: '在 ChatGPT 里<em>添加 ForeverLink</em>',
+    connectLine: '添加后，在玩游戏的电脑上批准连接。也可以用其他 AI 应用。',
+    connectAction: '查看添加步骤',
+    voice: '打开语音，<em>边玩边问</em>',
+    voiceLine: '新开对话，输入 <code>@</code> 选 ForeverLink，再点输入框旁的语音按钮。',
+    voiceAction: '看演示视频',
+  },
+}
+// A drawn AddOns list: synthetic rows, no real addon names.
+const addonArt = a => `<div class="addon-art" aria-hidden="true">
+    <div class="addon-window"><strong>${a.art}</strong>
+      <span class="addon-row on"><i></i>ForeverLink</span>
+      <span class="addon-row"><i></i><b></b></span>
+      <span class="addon-row"><i></i><b class="short"></b></span>
+    </div>
+    <span class="addon-chat">/reload</span>
+  </div>`
+
+const arrowLink = (href, label) => `<a class="host-link" href="${href}">${label} <span aria-hidden="true">→</span></a>`
+
+export function addonFlow(lang, {home, downloads, glyphs, sites, releases, labels}) {
+  const a = addonCopy[lang]
+  const get = `<div class="addon-get"><a class="btn gold" href="${downloads.windows}">${glyphs.windows}<span>${labels.windows}</span></a><a class="btn ghost" href="${downloads.mac}">${glyphs.mac}<span>${labels.mac}</span></a></div>`
+  const siteCard = `<div class="card addon-card">
+    <p>${a.sites}</p>
+    <ul class="addon-sites">${sites.map(({id, name, href}) => `<li><a href="${href}" rel="noopener"><img src="/guide/addon-${id}.webp" width="36" height="36" alt="" loading="lazy"><span>${name}<i aria-hidden="true"> ↗</i></span></a></li>`).join('')}</ul>
+    ${disclosure(a.manual, a.manualLines(releases))}
+  </div>`
+  const scene = (id, href, mac) => `<a class="addon-scene" href="${href}" tabindex="-1" aria-hidden="true"><span class="scene scene-${id}"><img src="/guide/${id}-${lang}.webp"${mac ? ` data-mac="/guide/mac1-${lang}.webp"` : ''} width="1024" height="512" alt="" loading="lazy"></span></a>`
+  const voice = `<a class="addon-voice" href="${home}" tabindex="-1" aria-hidden="true"><img src="/media/hero-voice-${lang}.webp" width="720" height="960" alt="" loading="lazy"><span class="addon-play"><svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M8 5.5v13a1 1 0 0 0 1.5.86l10.6-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5Z"/></svg></span></a>`
+  return `<section class="guide-step addon-flow" id="addon">
+    <div class="addon-head"><h2>${a.title}</h2><p>${a.line}</p></div>
+    ${block({title: a.get, line: a.getLine, aside: get, visual: siteCard})}
+    ${block({title: a.enable, line: a.enableLine, aside: `<p class="block-note">${a.enableNote}</p>`, visual: addonArt(a)})}
+    ${block({title: a.client, line: a.clientLine, aside: arrowLink('#install', a.clientAction), visual: scene('download', '#install', true)})}
+    ${block({title: a.connect, line: a.connectLine, aside: arrowLink('#app-chatgpt', a.connectAction), visual: scene('chatgpt', '#app-chatgpt')})}
+    ${block({title: a.voice, line: a.voiceLine, aside: arrowLink(home, a.voiceAction), visual: voice, cls: 'addon-last'})}
+  </section>`
+}
+
 export const guideCopy = {
   en: {
     title: 'ForeverLink setup guide',
@@ -307,14 +396,14 @@ export const guideCopy = {
   },
 }
 
-export function guideBody(t, {ids, mcpUrl, appHref, logos, feedback, os = 'windows'}) {
+export function guideBody(t, {ids, mcpUrl, appHref, logos, feedback, os = 'windows', addon}) {
   const lang = t.lang === 'en' ? 'en' : 'zh'
   const g = guideCopy[lang]
   const restart = `<p class="block-note">${g.restart}</p>`
   return `<main class="wrap guide">
   <div class="guide-intro"><h1>${g.heading}</h1>
     <nav class="guide-map">${['install', 'guide-assistant', 'guide-ask'].map((id, i) => `<a href="#${id}">${g.links[i]}</a>`).join('')}</nav>
-    <p class="quiet-links"><a href="${t.path}?source=armory#start">${g.armory}</a><a href="${t.path}#hosting">${g.hosting}</a></p></div>
+    <p class="quiet-links"><a href="#addon">${addonCopy[lang].link}</a><a href="${t.path}?source=armory#start">${g.armory}</a><a href="${t.path}#hosting">${g.hosting}</a></p></div>
   <section class="guide-step tabs" id="install" role="group" aria-label="${g.os}">
     ${['windows', 'mac'].map(id => `<input class="sr" type="radio" name="os" id="os-${id}"${id === os ? ' checked' : ''}>`).join('')}
     <div class="tablist os"><label for="os-windows">Windows</label><label for="os-mac">Mac</label></div>
@@ -330,6 +419,7 @@ export function guideBody(t, {ids, mcpUrl, appHref, logos, feedback, os = 'windo
   <section class="guide-step" id="guide-ask">
     ${askBlock(lang, {tag: 'h2', chips: [firstQuestion[lang], g.craft]})}
   </section>
+  ${addonFlow(lang, {home: t.path, ...addon})}
   <section class="guide-step" id="guide-trouble">
     ${disclosure(g.stuck, g.trouble)}
     <p class="note">${feedback}</p>

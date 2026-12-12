@@ -9,7 +9,7 @@ ForeverLink gives an assistant read-only access to one WoW Forever character: a 
 
 ## 1. Find the tools
 
-Look for ForeverLink's MCP tools (`character`, `journal`, `equipment`, `economy`, `activity`, `readiness`, `combat`, `professions`). The server is usually named `forever` or `foreverlink`.
+Look for ForeverLink's MCP tools (`character`, `journal`, `equipment`, `economy`, `activity`, `readiness`, `combat`, `professions`, `character_card`). The server is usually named `forever` or `foreverlink`.
 
 Fetch the most specific view before answering questions about the player's own character, inventory, progress, prices or crafting costs unless the conversation already contains sufficiently fresh evidence. Specify the view explicitly. Report missing, incomplete or stale evidence and never invent player-specific values.
 
@@ -20,7 +20,7 @@ If there are no ForeverLink tools, go to section 4.
 | Question | Tool and view |
 | --- | --- |
 | Diagnose the connection or freshness | `character` → `sources` |
-| Show my character card | `character` → `overview` |
+| Character overview, summary or card | `character_card` → `overview` |
 | Crit or other character stats | `character` → `detail` (`section: "stats"`) |
 | Inventory or equipped gear | `character` → `detail` (`section: "bags"`, `"bank"`, `"mail"` or `"equipment"`) |
 | Talents, PvP | `character` → `talents`, `pvp` |
@@ -33,7 +33,8 @@ If there are no ForeverLink tools, go to section 4.
 | Current auction quote or last observed price | `economy` → `history` (use `days: 1` for a current quote), `price` (last observation) |
 | Crafting cost, including what I still need to buy | `economy` → `craft` |
 | Farming and dungeon runs | `activity` → `farm`, `dungeon` |
-| Hit percentage or raid preparation, action bars and macros | `readiness` → `raid`, `loadout` |
+| Raid readiness assessment | `character_card` → `raid` |
+| Hit percentage, action bars or macros | `readiness` → `raid`, `loadout` |
 | Completed encounters; one boss fight by group member | `combat` → `encounters`, `group` (`anonymous: true` for sharing) |
 | Profession ranks and recipes | `professions` → `recipes` |
 

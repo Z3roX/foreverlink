@@ -23,6 +23,7 @@ export function readCardResource(uri) {
 const text = {type: ['string', 'null']}
 const number = {type: ['number', 'null']}
 export const cardTool = {
+  name: 'character_card',
   _meta: {ui: {resourceUri: standardUri}, 'openai/outputTemplate': legacyUri},
   outputSchema: {type: 'object', properties: {
     card: {type: 'object', properties: {
@@ -37,7 +38,6 @@ export const cardTool = {
   }},
 }
 
-const cardViews = new Set(['whoami', 'summary', 'character', 'live_status', 'talents', 'pvp_status', 'raid_ready', 'loadout_audit', 'armory'])
 const shortText = value => typeof value === 'string' && value.trim() ? value.slice(0, 100) : null
 const observed = value => Number.isFinite(value) && value >= 0 ? value : null
 const resistanceTypes = ['fire', 'frost', 'nature', 'shadow', 'arcane', 'holy']
@@ -56,7 +56,6 @@ function raidCard(out) {
 }
 
 export function characterCard(view, out, input, lang) {
-  if (!cardViews.has(view)) return null
   const {snapshot, live, db, gear, owner, demo} = input
   const char = snapshot?.characters?.find(row => row.id === owner)
   const current = live?.characters?.[owner]
@@ -77,9 +76,8 @@ export function characterCard(view, out, input, lang) {
   const stats = current?.sections?.stats
   const resistances = view === 'raid_ready' ? out.resistances
     : stats?.eventTime >= (current?.unavailable?.stats?.eventTime ?? 0) ? stats.data?.resistances : null
-  const identity = demo ? char : view === 'whoami' ? out.character : view === 'character' ? out : null
   return {
-    name: shortText(identity?.name),
+    name: demo ? shortText(char?.name) : null,
     race: shortText(char?.race ?? player?.race ?? armory?.race), class: shortText(player?.class ?? char?.job ?? armory?.class),
     level: observed(player?.level ?? char?.level ?? armory?.level),
     copper, itemLevel: average === null ? null : Math.round(average * 10) / 10,

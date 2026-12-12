@@ -71,7 +71,7 @@ function mcpResponse(message, origin, call, noteResult) {
   if (result?.tools) {
     const securitySchemes = [{type: 'oauth2', scopes: [scope]}]
     result.tools = result.tools.map(tool => ({
-      ...tool, title: tool.name[0].toUpperCase() + tool.name.slice(1), securitySchemes, _meta: {...tool._meta, securitySchemes},
+      ...tool, title: tool.name[0].toUpperCase() + tool.name.slice(1).replaceAll('_', ' '), securitySchemes, _meta: {...tool._meta, securitySchemes},
     }))
   }
   for (const item of result?.contents ?? []) {
@@ -687,9 +687,9 @@ export class CloudAccount extends DurableObject {
 
   #adapter(beforeTool, companionAccount) {
     return {LIVE: {idFromName: () => '', get: () => ({
-      callTool: async (name, args) => {
+      callTool: async (name, args, {renderCard}) => {
         await beforeTool(name)
-        return this.#live().callTool(name, args, {waitForFirstSave: companionAccount})
+        return this.#live().callTool(name, args, {waitForFirstSave: companionAccount, renderCard})
       },
     })}}
   }

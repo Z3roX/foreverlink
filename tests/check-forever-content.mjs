@@ -18,7 +18,7 @@ const live = {currentCharacter: profile.id, characters: {[profile.id]: {sections
 }}}}}
 const db = {source: 'QuestieDB (Forever) TOC data', items: {12344: {n: 'Seal of Ascension'}}, quests: {}, npcs: {}}
 const call = (name, args = {}) => executeTool(name, args, {snapshot, live, db}, now / 1000)
-assert.equal(tools.length, 8)
+assert.equal(tools.length, 9)
 assert.equal(resolveTool('journal', {view: 'news'}), 'official_news')
 for (const [category, entries] of Object.entries(registry)) {
   assert.ok(Array.isArray(entries) && entries.length)

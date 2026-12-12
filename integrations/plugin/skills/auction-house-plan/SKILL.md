@@ -9,7 +9,7 @@ description: Plan what the player should craft, buy, list or relist on the WoW F
 
 Call `character` with `view: "status"`. Read `feed.status`:
 
-- `live`, `game_closed` or `addon_silent`: continue, and say how old the prices are.
+- `live`, `game_closed`, `addon_silent` or `capture_stale`: continue, and say how old the prices are.
 - `companion_offline`: prices and bags are from the last upload. Tell the player to start the ForeverLink helper on the computer where they play. If they reinstalled ForeverLink or moved to another computer, tell them to reconnect ForeverLink in this AI app. Then plan from what was saved, labelled as old.
 - `no_live_data`: auction data needs the ForeverLink addon and helper. Say so and stop.
 

@@ -233,12 +233,17 @@ try {
     console.log(`Large market: two 7000-item scans (${bytes} bytes). Heartbeat changed 2 rows, new scan changed ${scanWrites} rows.`)
   }
   const listed = await (await post('/mcp', {jsonrpc:'2.0', id:2, method:'tools/list'}, authHeaders)).json()
-  assert.deepEqual(listed.result.tools.map(t => t.name), ['character', 'journal', 'equipment', 'economy', 'activity', 'readiness', 'combat', 'professions'])
-  const characterTool = listed.result.tools.find(tool => tool.name === 'character')
+  assert.deepEqual(listed.result.tools.map(t => t.name), ['character', 'journal', 'equipment', 'economy', 'activity', 'readiness', 'combat', 'professions', 'character_card'])
+  const cardTool = listed.result.tools.find(tool => tool.name === 'character_card')
   const listedResources = await (await post('/mcp',
     {jsonrpc: '2.0', id: 1, method: 'resources/list'}, authHeaders)).json()
   assert.ok(listedResources.result.resources.some(row =>
-    row.uri === characterTool._meta['openai/outputTemplate'] && row.mimeType === 'text/html+skybridge'))
+    row.uri === cardTool._meta['openai/outputTemplate'] && row.mimeType === 'text/html+skybridge'))
+  const overview = async name => (await (await post('/mcp', {jsonrpc: '2.0', id: 6, method: 'tools/call',
+    params: {name, arguments: {view: 'overview'}}}, authHeaders)).json()).result.structuredContent
+  const {card, ...overviewData} = await overview('character_card')
+  assert.ok(card)
+  assert.deepEqual(overviewData, await overview('character'))
   assert.ok(listed.result.tools.every(t => t.annotations.title && !/character \/ sources/.test(t.description)))
   const oversizedId = await (await post('/mcp', {jsonrpc: '2.0', id: '测'.repeat(60000), method: 'tools/list'}, authHeaders)).text()
   assert.ok(Buffer.byteLength(oversizedId) < 240)

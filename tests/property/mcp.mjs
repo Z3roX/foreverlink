@@ -39,7 +39,7 @@ function walk(value, parent, path = '') {
 
 test('observed_or_unknown and checkout_contract across all advertised views and aliases', () => {
   const random = rng(49394), seen = new Set()
-  assert.equal(tools.length, 8)
+  assert.equal(tools.length, 9)
   for (let i = 0; i < 20; i++) {
     const f = sample(i)
     const c = f.live.characters[f.id]
@@ -137,15 +137,31 @@ test('lossless_currency preserves exact signed copper and rejects stale/future e
   }
 })
 
-test('a final heartbeat with the game closed reads game_closed at any age; a stale running one reads offline', () => {
+test('a stale heartbeat reports its age without guessing whether the companion is connected', () => {
   const random = rng(45)
   for (let i = 0; i < 40; i++) {
     const f = sample(i), c = f.live.characters[f.id]
     const at = NOW - 151 - random(30 * 86400)
     assert.equal(feedStatus({...f.live, heartbeat: {at, gameRunning: false}}, c, NOW).status, 'game_closed')
-    assert.equal(feedStatus({...f.live, heartbeat: {at, gameRunning: true}}, c, NOW).status, 'companion_offline')
-    assert.equal(feedStatus({...f.live, heartbeat: {at}}, c, NOW).status, 'companion_offline')
+    for (const gameRunning of [true, undefined]) {
+      const feed = feedStatus({...f.live, heartbeat: {at, gameRunning}}, c, NOW)
+      assert.equal(feed.status, 'capture_stale')
+      assert.equal(feed.companionHeartbeatAgeSeconds, NOW - at)
+      assert.ok(feed.explain.includes(`${NOW - at} s old`))
+      assert.doesNotMatch(feed.explain, /disconnected|offline|reconnect/i)
+    }
   }
+})
+
+test('one missed pull can leave an old heartbeat alongside a recent addon record', () => {
+  const f = sample(0), c = f.live.characters[f.id]
+  const heartbeat = {at: NOW - 150, gameRunning: true}
+  assert.equal(feedStatus({...f.live, heartbeat}, c, NOW).status, 'live')
+  heartbeat.at--
+  const stale = feedStatus({...f.live, heartbeat}, c, NOW)
+  assert.equal(stale.status, 'capture_stale')
+  assert.equal(stale.uploadedAt, new Date(f.live.updatedAt * 1000).toISOString())
+  assert.equal(feedStatus(f.live, c, NOW).status, 'live')
 })
 
 test('freshness_by_instant compares fractional times across day and offset boundaries', () => {

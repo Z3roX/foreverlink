@@ -223,7 +223,7 @@ export class LiveState extends DurableObject {
     return this.referenceRefresh
   }
 
-  async callTool(name, args, {waitForFirstSave = false} = {}) {
+  async callTool(name, args, {waitForFirstSave = false, renderCard = false} = {}) {
     const [snapshot, db] = await Promise.all([this.document('snapshot'),
       loadCatalog(name) ? this.document('catalog') : null])
     let state = this.get(needsMarket.has(name))
@@ -265,7 +265,7 @@ export class LiveState extends DurableObject {
       raid: name === 'raid_combat' ? this.getRaid(owner, args.encounter) : null,
       histories: name === 'whoami' ? this.historyStatus(owner) : null,
     })
-    return callTool(name, args, input, undefined, this.env.discardIdentifiers)
+    return callTool(name, args, input, undefined, {renderCard, replacer: this.env.discardIdentifiers})
   }
 
   captureAge() {

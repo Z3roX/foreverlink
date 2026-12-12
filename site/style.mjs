@@ -78,7 +78,7 @@ h1, h2, h3, summary { word-break: keep-all; text-wrap: balance; }
 .top nav a.pill { margin-left: 8px; padding: 0 14px; border-radius: 5px; color: #1d1408; font-weight: 600; background: linear-gradient(180deg, var(--gold-hi), var(--gold)); box-shadow: inset 0 1px 0 rgba(255,250,230,.6); }
 .top nav a.pill:hover { color: #1d1408; filter: brightness(1.06); }
 
-/* Hero and voice transcript */
+/* Hero and its voice clip */
 .hero { position: relative; isolation: isolate; padding: 0; background: url("/hero.jpg") center 40% / cover no-repeat, #0d191d; }
 .hero::before { content: ""; position: absolute; inset: 0; z-index: -1;
   background: linear-gradient(90deg, #070d12a6, transparent 70%), linear-gradient(0deg, var(--bg), transparent 45%); }
@@ -100,6 +100,10 @@ h1 { margin: 0; font: 700 clamp(2rem, 4.2vw, 3.75rem)/1.08 var(--display); lette
 .download-links a { color: var(--ink); }
 .download-links a:hover, .download-retry:hover { color: var(--gold-hi); text-decoration: underline; text-underline-offset: .2em; }
 .download-links a:active, .download-retry:active { scale: .96; }
+.addon-link { display: inline-flex; align-items: center; gap: 8px; min-height: var(--hit); margin-top: 4px; color: var(--gold-hi); font-weight: 600; font-size: .9375rem; text-decoration: underline; text-decoration-color: var(--edge); text-underline-offset: .24em; transition-property: color, scale; transition-duration: .15s; }
+.addon-link:hover { color: #fff4d9; text-decoration-color: currentColor; }
+.addon-link:active { scale: .96; }
+.addon-link svg { width: 18px; height: 18px; }
 
 /* Installer handoff pages */
 .download-page { max-width: 49rem; padding-top: clamp(40px, 6vw, 84px); }
@@ -125,23 +129,27 @@ h1 { margin: 0; font: 700 clamp(2rem, 4.2vw, 3.75rem)/1.08 var(--display); lette
 .btn:active, .top nav a:active, .tablist label:active, .more-line summary:active { scale: .96; }
 
 /* Shared brass frame */
-.encounter, .journey a, .card, .shot, .picker, .screens {
+.hero-video, .journey a, .card, .shot, .picker, .screens, .addon-scene, .addon-voice {
   border: 2px solid transparent; border-radius: 8px;
   background: var(--leather) padding-box, var(--brass) border-box;
   box-shadow: inset 0 0 0 2px #110d08, inset 0 0 0 3px #ffe2a422, 0 2px 2px #000a, 0 12px 30px -12px #000b;
 }
-/* Spoken turns stay typeset at reading size, even on small screens. */
-.encounter { display: grid; margin: 0; padding: 0 20px 4px; text-align: left; }
-.encounter figcaption { display: flex; align-items: center; gap: 10px; min-height: 58px; font-weight: 600; }
-.encounter figcaption svg { width: 24px; height: 24px; }
-.encounter figcaption svg:last-child { margin-left: auto; color: var(--gold); }
-.transcript { display: grid; gap: 12px; margin: 0; padding: 16px 0; border-block: 1px solid var(--edge); font-size: 1.125rem; line-height: 1.5; }
-.transcript dd, .scene-ask .question { margin: 0; padding: 10px 15px; text-wrap: pretty; }
-.question { justify-self: end; background: var(--paper); color: #2b1a0c; border-radius: 16px 16px 3px 16px; font-weight: 500; }
-.reply { justify-self: start; color: var(--ink); background: #100e0c; border-radius: 16px 16px 16px 3px; box-shadow: inset 0 0 0 1px var(--hair); }
-.reply strong { color: #ffd477; font-weight: 700; white-space: nowrap; }
-.watch { display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 48px; font-size: .9375rem; font-weight: 600; }
-.watch svg { fill: currentColor; width: 16px; }
+/* The clip keeps its 3:4 box from the first paint: poster first, then the muted loop. */
+.hero-video { position: relative; justify-self: end; width: min(100%, 27rem); margin: 0; aspect-ratio: 3 / 4; overflow: hidden; background: var(--well) padding-box, var(--brass) border-box; box-shadow: var(--glow); }
+.hero-video video { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 6px; background: var(--well); }
+.hero-video [hidden] { display: none; }
+.clip-controls { position: absolute; right: 10px; bottom: 10px; display: flex; gap: 8px; }
+.hero-video button { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; cursor: pointer; color: var(--gold-hi); background: rgba(12,10,8,.74); box-shadow: 0 0 0 1px var(--edge), 0 4px 12px rgba(0,0,0,.45); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); transition-property: scale, background-color, color; transition-duration: .15s; }
+.hero-video button:hover { color: #fff4d9; background: rgba(12,10,8,.9); }
+.hero-video button:active { scale: .94; }
+.hero-video button svg { width: 20px; height: 20px; }
+.clip-play svg:last-child, .clip-play.paused svg:first-child { display: none; }
+.clip-play.paused svg:last-child { display: block; }
+.clip-sound .off, .clip-sound.muted .on { display: none; }
+.clip-sound.muted .off { display: inline; }
+.hero-video .clip-start { position: absolute; inset: 0; margin: auto; width: 76px; height: 76px; color: #1d1408; background: linear-gradient(180deg, var(--gold-hi), var(--gold) 55%, var(--gold-lo)); box-shadow: 0 0 0 1px rgba(60,40,10,.9), 0 12px 32px -6px rgba(0,0,0,.7); }
+.hero-video .clip-start:hover { color: #1d1408; background: linear-gradient(180deg, #fff0c4, var(--gold-hi) 55%, var(--gold)); }
+.hero-video .clip-start svg { width: 32px; height: 32px; margin-left: 4px; }
 
 /* Quest strip */
 .journey { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(16px, 2vw, 32px); position: relative; margin-top: -40px; }
@@ -157,7 +165,7 @@ h1 { margin: 0; font: 700 clamp(2rem, 4.2vw, 3.75rem)/1.08 var(--display); lette
 /* The Install and Connect controls are on the right of the source image. */
 .scene-chatgpt img { width: 215%; left: -23.7%; clip-path: inset(0 0 0 70%); }
 .scene-ask { display: grid; align-content: center; gap: 14px; padding: 0 6%; }
-.scene-ask .question { font-size: 1.125rem; line-height: 1.4; }
+.scene-ask .question { justify-self: end; margin: 0; padding: 10px 15px; text-wrap: pretty; background: var(--paper); color: #2b1a0c; border-radius: 16px 16px 3px 16px; font-weight: 500; font-size: 1.125rem; line-height: 1.4; }
 .linked { justify-self: start; padding: 3px 12px; border: 1px solid var(--edge); border-radius: 99px; background: var(--gold-dim); color: var(--gold-hi); font-size: .9375rem; font-weight: 600; }
 .objective { display: flex; align-items: center; flex: 1; font: 700 1.08rem/1.25 var(--display); word-break: keep-all; text-wrap: balance; color: #34210d; background: var(--paper); padding: 10px 12px; gap: 10px; }
 .journey li:not(:last-child)::after { content: ""; position: absolute; z-index: 1; top: 50%; left: 100%; width: clamp(16px, 2vw, 32px); height: 16px; transform: translateY(-50%); background: var(--gold); clip-path: polygon(0 42%, 64% 42%, 50% 0, 100% 50%, 50% 100%, 64% 58%, 0 58%); }
@@ -330,6 +338,40 @@ footer p { color: var(--mute); font-size: .8125rem; }
 .guide-code, .guide-prompt { user-select: all; -webkit-user-select: all; }
 .guide + footer { margin-top: 64px; }
 
+/* Addon flow: one block per step, order alone shows the sequence */
+.addon-head { display: grid; justify-items: center; gap: 8px; padding-bottom: 8px; text-align: center; }
+.addon-head h2 { font-size: clamp(1.75rem, 3.4vw, 2.5rem); }
+.addon-flow .block + .block { border-top: 1px solid var(--hair); }
+.addon-get { display: flex; flex-wrap: wrap; gap: 10px; }
+.addon-get .btn { min-height: 48px; padding: 0 20px; }
+.addon-card p { color: var(--ink); }
+.addon-sites { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.addon-sites a { text-decoration: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 92px; padding: 12px 6px; border-radius: 6px; color: var(--ink); font-weight: 600; font-size: .9375rem; text-align: center; background: rgba(255,240,210,.05); box-shadow: inset 0 0 0 1px rgba(240,220,180,.14); transition-property: background-color, color, scale; transition-duration: .15s; }
+.addon-sites a:hover { color: var(--gold-hi); background: rgba(255,240,210,.1); }
+.addon-sites a:active { scale: .96; }
+.addon-sites img { width: 36px; height: 36px; border-radius: 6px; }
+.addon-sites span { white-space: nowrap; }
+.addon-flow .host-link { gap: 6px; }
+.addon-sites i { font-style: normal; color: var(--mute); font-weight: 400; }
+.addon-card .more-line p { max-width: none; }
+.addon-card code { font-size: .8125rem; }
+.addon-art { display: grid; gap: 12px; justify-items: center; padding: 28px 20px; border-radius: 8px; background: radial-gradient(ellipse at 50% 0%, #2a2017, #0d0b09 80%); box-shadow: inset 0 0 0 1px var(--hair); }
+.addon-window { display: grid; gap: 8px; width: min(100%, 22rem); padding: 14px 16px 16px; border: 2px solid transparent; border-radius: 6px; background: linear-gradient(#17120d, #100c09) padding-box, var(--brass) border-box; box-shadow: 0 12px 30px -12px #000; }
+.addon-window strong { justify-self: center; padding-bottom: 4px; color: var(--gold); font: 700 1rem/1.2 var(--display); }
+.addon-row { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 0 10px; border-radius: 4px; color: var(--ink); font-weight: 600; background: rgba(255,240,210,.04); }
+.addon-row.on { background: var(--gold-dim); box-shadow: inset 0 0 0 1px var(--edge); }
+.addon-row i { flex: none; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 3px; background: var(--well); box-shadow: inset 0 0 0 1px rgba(240,220,180,.3); }
+.addon-row.on i::after { content: ""; width: 9px; height: 5px; margin-top: -3px; border: solid var(--gold-hi); border-width: 0 0 2.5px 2.5px; rotate: -45deg; }
+.addon-row b { height: 8px; width: 62%; border-radius: 4px; background: rgba(240,220,180,.14); }
+.addon-row b.short { width: 44%; }
+.addon-chat { width: min(100%, 22rem); padding: 8px 12px; border-radius: 4px; font: 600 .9375rem/1.4 var(--mono); color: #fff; background: rgba(0,0,0,.55); box-shadow: inset 0 0 0 1px rgba(240,220,180,.18); }
+.addon-chat::before { content: "> "; color: var(--gold); }
+.addon-scene { display: block; width: min(100%, 30rem); margin-inline: auto; padding: 7px; }
+.addon-voice { position: relative; display: block; width: min(100%, 15rem); margin-inline: auto; }
+.addon-voice img { display: block; width: 100%; height: auto; border-radius: 6px; }
+.addon-play { position: absolute; inset: auto 0 14%; margin: auto; display: grid; place-items: center; width: 60px; height: 60px; border-radius: 50%; color: #1d1408; background: linear-gradient(180deg, var(--gold-hi), var(--gold) 55%, var(--gold-lo)); box-shadow: 0 10px 28px -6px rgba(0,0,0,.8); }
+.addon-play svg { margin-left: 3px; }
+
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { transition: none !important; animation: none !important; } }
 /* Give each screenshot at least a full phone column before switching to three across. */
 @media (max-width: 1079px) {
@@ -342,7 +384,6 @@ footer p { color: var(--mute); font-size: .8125rem; }
 }
 @media (max-width: 900px) {
   .hero .wrap { min-height: 460px; grid-template-columns: 1fr 1fr; }
-  .encounter { padding-inline: 14px; }
   .block { grid-template-columns: minmax(0, 1fr); gap: 20px; padding: 28px 0; }
   .voice { max-width: 30rem; padding: 0; }
   .voice video { grid-area: auto; max-width: 23rem; justify-self: center; }
@@ -365,9 +406,7 @@ footer p { color: var(--mute); font-size: .8125rem; }
   .sub { margin-top: 12px; font-size: 1rem; }
   .hero-actions { margin-top: 18px; justify-items: center; }
   .hero-actions .download-primary { width: 100%; }
-  .encounter figcaption { min-height: 52px; }
-  .transcript { font-size: 1rem; padding-block: 12px; }
-  .transcript dd { padding: 10px 12px; }
+  .hero-video { justify-self: center; width: min(100%, 21rem); }
   .journey { margin-top: 0; max-width: 26rem; }
   .objective { justify-content: center; }
   .guide-map { font-size: 1rem; gap: 8px; }
@@ -392,6 +431,9 @@ footer p { color: var(--mute); font-size: .8125rem; }
   .faq summary { min-height: 56px; font-size: 1rem; }
   .os label { flex: 1; }
   .os { width: 100%; display: grid; grid-template-columns: 1fr 1fr; }
+  .addon-get { display: grid; width: 100%; }
+  .addon-sites a { min-height: 84px; padding-inline: 4px; font-size: .8125rem; }
+  .addon-sites i { display: none; }
 }
 @media (max-width: 359px) {
   .top .brand img { display: none; }

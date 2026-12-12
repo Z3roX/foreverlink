@@ -1,7 +1,7 @@
 import {factionName, placeName} from './name-catalog.mjs'
 import {classicOrigin, guardForever} from './forever-content.mjs'
 import {relevantNews} from './forever-news.mjs'
-import {liveTools, liveToolNames, liveQuery, defaultCharacter, characterCurrencies, characterState, englishItem, inventoryCapture, itemNames, mailboxCapture, MAIL_UNREAD} from './live-tools.mjs'
+import {liveTools, liveToolNames, liveQuery, defaultCharacter, characterCurrencies, characterState, englishItem, hearthstoneObservation, travelObservations, inventoryCapture, itemNames, mailboxCapture, MAIL_UNREAD} from './live-tools.mjs'
 import {questTools, questChain} from './quest-tools.mjs'
 import {equipmentLoadout, gearTools, gearUpgrades, upgradePerGold} from './gear-tools.mjs'
 import {contextTools, contextToolNames, contextQuery} from './context-tools.mjs'
@@ -24,7 +24,7 @@ const snapshotTools = ['summary', 'character', 'price'].map(name => ({
     ...(name !== 'summary' ? {id: {type: 'string'}} : {}),
     ...(name === 'price' ? {item: {type: 'string'}} : {}),
     ...(name === 'character' ? {includeLoadout: {type: 'boolean'}, section: {type: 'string',
-      description: 'For detail, one section only. bank, bags and mail give a paginated item list; equipment gives equipped items.'}} : {}),
+      description: 'For detail, one section only. Bank, bags and mail paginate items. Equipment gives equipped items. Use "hearthstone" for the bind and cooldown, or "travel" for owned teleport items and learned spells. ready is as of capture. readyAt estimates cooldown end; check equipCooldownSeconds, reagentCount and useIn before offering the route.'}} : {}),
   }},
 }))
 
@@ -44,7 +44,7 @@ const armoryTool = {
 
 const legacy = [newsTool, armoryTool, ...snapshotTools, ...liveTools, ...questTools, ...gearTools, ...contextTools, farmTool, ...companionTools]
 const groups = {
-  character: {question: 'Shows the character card on request and reads the player’s own WoW Forever character data: data sources and capture times, detail with crit and other stats, bags, bank, mailbox and equipment, live status, talents, the Hunter pet (pet abilities with ranks, pet bar autocast, pet talents, and the last pet seen when it is dismissed) and PvP status. The armory view reads the public official Armory page for the character linked at sign-in. Pass armory as name-surname to look up another public character for one call. ForeverLink saves only a rate-limit timestamp for that lookup. The Armory updates only after logout and has no bags, bank, quests, auctions, currencies or live state. Equipped enchants include their verified effect.', title: 'Character', views: {
+  character: {question: 'Reads the player’s own WoW Forever character data: a summary with captured currencies, data sources and capture times, detail with crit and other stats, bags, bank, mailbox and equipment, live status, talents, the Hunter pet (pet abilities with ranks, pet bar autocast, pet talents, and the last pet seen when it is dismissed) and PvP status. Character overview and card requests use character_card with view overview. The armory view reads the public official Armory page for the character linked at sign-in. Pass armory as name-surname to look up another public character for one call. ForeverLink saves only a rate-limit timestamp for that lookup. The Armory updates only after logout and has no bags, bank, quests, auctions, currencies or live state. Equipped enchants include their verified effect.', title: 'Character', views: {
     sources: 'whoami', overview: 'summary', detail: 'character', status: 'live_status', talents: 'talents', pvp: 'pvp_status', armory: 'armory',
   }},
   journal: {question: 'Reads quest progress, quest chains, attunements, reputation standing and plans, suggested next steps, and recent official Blizzard news relevant to the character.', title: 'Quests & journal', views: {
@@ -60,15 +60,15 @@ const groups = {
   activity: {question: 'Reads recent farming sessions with income per location, and dungeon runs.', title: 'Play activity', views: {
     farm: 'farm_report', dungeon: 'dungeon_log',
   }},
-  readiness: {question: 'Reads hit percentage and raid preparation for a Forever raid, and audits the Hunter loadout: gear, enchants with their effects, abilities, action bars, macros and ammo.', title: 'Raid readiness', views: {
+  readiness: {question: 'Reads hit percentage and raid preparation for a Forever raid, and audits the Hunter loadout: gear, enchants with their effects, abilities, action bars, macros and ammo. Raid readiness assessments use character_card with view raid.', title: 'Raid readiness', views: {
     raid: 'raid_ready', loadout: 'loadout_audit',
   }},
   combat: {question: 'Reads the player’s and pet’s performance in completed combat encounters: damage and DPS, casts and idle time, mana over the fight, damage taken and killing blows, boss versus adds damage, an anonymous rank within the group, and threat when the addon reported it. The group view breaks one encounter down by member of the player’s own party or raid: damage, healing, deaths, damage taken, interrupts, dispels and shared boss-ability hits, with an anonymous option.', title: 'Combat log', views: {encounters: 'my_combat', group: 'raid_combat'}},
   professions: {question: 'Reads profession ranks and learned recipes with reagents, including verified enchant effects and TradeSkillMaster region-wide reference prices for reagents when available.', title: 'Professions', views: {recipes: 'professions'}},
 }
 const viewHelp = {
-  sources: 'diagnose connection and data freshness', overview: 'show my character card',
-  detail: 'read a section such as stats for melee or ranged crit, equipment, bags, bank or mail',
+  sources: 'diagnose connection and data freshness', overview: 'read the captured character summary and currency balances',
+  detail: 'read a section such as stats for melee or ranged crit, travel for teleports, hearthstone, equipment, bags, bank or mail',
   status: 'check addon and companion status', talents: 'read talents and pet abilities',
   pvp: 'read honor and PvP rank', armory: 'read the public Armory profile',
   quests: 'find quests ready to turn in and remaining objectives', chain: 'trace a specific quest chain',
@@ -86,6 +86,18 @@ const viewHelp = {
   group: 'break down one completed fight by group member', recipes: 'list profession ranks and learned recipes',
 }
 const byName = new Map(legacy.map(t => [t.name, t]))
+const cardViews = {overview: 'summary', raid: 'raid_ready'}
+const cardTitle = 'Character card'
+const cardDescriptor = {
+  ...cardTool, title: cardTitle,
+  description: 'Shows a visual overview of the player’s own WoW Forever character or a preparation checklist for a raid.',
+  inputSchema: {type: 'object', additionalProperties: false, required: ['view'], properties: {
+    view: {type: 'string', enum: Object.keys(cardViews),
+      description: 'overview: show the character summary card with gear and gold. raid: assess readiness for a raid and show the preparation checklist.'},
+    ...byName.get('raid_ready').inputSchema.properties,
+  }},
+  annotations: {title: cardTitle, readOnlyHint: true, destructiveHint: false, openWorldHint: false},
+}
 export const tools = Object.entries(groups).map(([name, {question, title, views}]) => ({
   name, title, description: question,
   inputSchema: {type: 'object', additionalProperties: false, properties: {
@@ -96,11 +108,15 @@ export const tools = Object.entries(groups).map(([name, {question, title, views}
   }},
   // character reads public Armory pages by name, so it reaches beyond the player's own account.
   annotations: {title, readOnlyHint: true, destructiveHint: false, openWorldHint: name === 'character'},
-  ...(name === 'character' ? cardTool : name === 'readiness' ? {outputSchema: cardTool.outputSchema} : {}),
-}))
-const toolViews = Object.fromEntries(Object.entries(groups).map(([name, {views}]) => [name, Object.keys(views)]))
+})).concat(cardDescriptor)
+const toolViews = Object.fromEntries(tools.map(({name, inputSchema}) => [name, inputSchema.properties.view.enum]))
 
 export function resolveTool(name, args) {
+  if (name === cardTool.name) {
+    if (typeof args.view !== 'string' || !Object.hasOwn(cardViews, args.view) ||
+        Object.keys(args).some(key => !Object.hasOwn(cardDescriptor.inputSchema.properties, key))) return null
+    return cardViews[args.view]
+  }
   const group = Object.hasOwn(groups, name) ? groups[name] : null
   if (group && args.view != null) return Object.hasOwn(group.views, args.view) ? group.views[args.view] : null
   if (byName.has(name)) return name
@@ -144,9 +160,9 @@ export function executeTool(name, args, input, now = Date.now() / 1000) {
     ...(news ? {recent_changes: news.changes} : {})}
 }
 
-function inventoryDetail(kind, snapshot, cached, liveChar, args, now, db) {
+function inventoryDetail(kind, snapshot, cached, liveChar, args, now, db,
+  capture = kind === 'mail' ? mailboxCapture(liveChar, now) : inventoryCapture(snapshot, cached, liveChar, kind, now)) {
   const mail = kind === 'mail'
-  const capture = mail ? mailboxCapture(liveChar, now) : inventoryCapture(snapshot, cached, liveChar, kind, now)
   if (!capture) return {status: 'unknown', items: [], count: null, as_of: null,
     why: mail ? MAIL_UNREAD : `No ${kind === 'bags' ? 'bag' : 'bank'} capture is available`}
   const offset = args.section && Number.isSafeInteger(args.offset) && args.offset >= 0 ? args.offset : 0
@@ -204,14 +220,27 @@ function queryTool(name, args, input, now, reference = null) {
     const cached = d?.characters?.find(c => c.id === id)
     const liveChar = live?.characters?.[id]
     const field = args.section
-    if (field === 'bank' || field === 'bags' || field === 'mail') return {id, [field]: inventoryDetail(field, d, cached, liveChar, args, now, db)}
+    if (field === 'bags') {
+      const capture = inventoryCapture(d, cached, liveChar, 'bags', now)
+      const hearthstone = capture?.counts.has(6948) ? hearthstoneObservation(liveChar) : null
+      return {id, bags: inventoryDetail('bags', d, cached, liveChar, args, now, db, capture),
+        ...(hearthstone ? {hearthstone} : {})}
+    }
+    if (field === 'bank' || field === 'mail') return {id, [field]: inventoryDetail(field, d, cached, liveChar, args, now, db)}
+    const hearthstone = hearthstoneObservation(liveChar)
+    if (field === 'hearthstone') return hearthstone ? {id, hearthstone}
+      : {id, status: 'unknown', value: null, why: 'No hearthstone capture is available'}
+    const travel = !field || field === 'travel' ? travelObservations(liveChar) : undefined
+    if (field === 'travel') return travel ? {id, travel}
+      : {id, status: 'unknown', value: null, why: 'No travel capture is available'}
     const state = characterState(live, id, now, args.includeLoadout === true, args.lang === 'en' ? {db, snapshot: d} : null)
     if (!cached && !state) return {id: id ?? null, status: 'unknown', value: null, why: 'No character capture is available'}
     const eq = equipmentLoadout(gear, db, d, cached, liveChar, args.lang)
     if (state?.equip?.items) {
       state.equip.items = equipmentLoadout(gear, db, d, cached, liveChar, args.lang, true).items
     }
-    const raw = {...(cached ?? {id}), bank: inventoryDetail('bank', d, cached, liveChar, args, now, db),
+    const raw = {...(cached ?? {id}), ...(hearthstone ? {hearthstone} : {}), ...(travel ? {travel} : {}),
+      bank: inventoryDetail('bank', d, cached, liveChar, args, now, db),
       mail: inventoryDetail('mail', d, cached, liveChar, args, now, db),
       ...(eq ? {equipment: eq.items} : {}), ...(state ? {live: state} : {})}
     const context = raw.context

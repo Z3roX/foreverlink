@@ -3,7 +3,7 @@
 -- Read-only: it never acts on the character, the auction house or other players.
 
 local ADDON_NAME = ...
-local VERSION = "0.4.20"
+local VERSION = "0.4.21"
 local PREFIX = "FLK1"
 local CHUNK = 800        -- characters of payload per line (whisper sink uses 200)
 local session = string.format("%x", (time() % 1048576) * 1000 + math.random(0, 999))
@@ -1036,6 +1036,28 @@ local function collectAuras()
   return { buffs = buffs }
 end
 
+local function cooldownRemaining(start, duration, enabled, clock)
+  if api(issecretvalue, start) or api(issecretvalue, duration) then return end
+  if type(start) ~= "number" or type(duration) ~= "number" or type(clock) ~= "number"
+    or enabled == 0 or enabled == false then return end
+  -- Round up so a positive fraction of a second still counts as a cooldown.
+  return duration == 0 and 0 or math.max(0, math.ceil(start + duration - clock))
+end
+
+local function itemCooldown(id, clock, slot)
+  local start, duration, enabled = api(C_Container and C_Container.GetItemCooldown, id)
+  if type(start) ~= "number" or type(duration) ~= "number" then
+    start, duration, enabled = api(GetItemCooldown, id)
+  end
+  local remaining = cooldownRemaining(start, duration, enabled, clock)
+  if slot then
+    local equippedStart, equippedDuration, equippedEnabled = api(GetInventoryItemCooldown, "player", slot)
+    local equipped = cooldownRemaining(equippedStart, equippedDuration, equippedEnabled, clock)
+    if equipped ~= nil then remaining = math.max(remaining or 0, equipped) end
+  end
+  return remaining
+end
+
 local function collectMeta()
   local data = { bindLocation = api(GetBindLocation) }
   local skills = collectSkills()
@@ -1063,6 +1085,8 @@ local function collectMeta()
     end
     data.currencies = rows
   end
+  local remaining = itemCooldown(6948, api(GetTime))
+  if remaining ~= nil then data.hearthCooldown = { remainingSeconds = remaining, ready = remaining == 0 } end
   if next(data) then return data end
   return nil, "no supported character metadata read"
 end
@@ -1503,12 +1527,24 @@ local function collectMacros()
   return { items = items }
 end
 
+local function addKnownFlyout(spells, flyout)
+  local _, _, count, known = api(GetFlyoutInfo, flyout)
+  if not known or type(count) ~= "number" then return end
+  for i = 1, math.min(count, 100) do
+    local id, _, learned, name = api(GetFlyoutSlotInfo, flyout, i)
+    if learned and type(id) == "number" and id > 0 then
+      spells[#spells + 1] = { id = id, name = name or readSpellName(id) }
+    end
+  end
+end
+
 local function collectSpellbook()
   local book = C_SpellBook or {}
   local modern = has("C_SpellBook.GetNumSpellBookSkillLines") and has("C_SpellBook.GetSpellBookSkillLineInfo")
     and has("C_SpellBook.GetSpellBookItemInfo")
   local bank = Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player or 0
   local spellType = Enum and Enum.SpellBookItemType and Enum.SpellBookItemType.Spell
+  local flyoutType = Enum and Enum.SpellBookItemType and Enum.SpellBookItemType.Flyout
   local count = api(modern and book.GetNumSpellBookSkillLines or GetNumSpellTabs)
   if type(count) ~= "number" then return nil, "no player spellbook API" end
   local tabs = {}
@@ -1527,14 +1563,18 @@ local function collectSpellbook()
         local id, label, subtext
         if modern then
           local row = api(book.GetSpellBookItemInfo, slot, bank)
-          if row and (not spellType or not row.itemType or row.itemType == spellType) and not row.isFutureSpell and not row.isOffSpec
+          if row and flyoutType and row.itemType == flyoutType and not row.isOffSpec then
+            addKnownFlyout(spells, row.actionID)
+          elseif row and (not spellType or not row.itemType or row.itemType == spellType) and not row.isFutureSpell and not row.isOffSpec
             and not api(book.IsSpellBookItemLowRank, slot, bank) then
             id, label, subtext = row.spellID or row.actionID, row.name, row.subName
             subtext = subtext or api((C_Spell and C_Spell.GetSpellSubtext) or GetSpellSubtext, id)
           end
         else
           local kind, spell = api(GetSpellBookItemInfo, slot, BOOKTYPE_SPELL or "spell")
-          if not kind or kind == "SPELL" then
+          if kind == "FLYOUT" then
+            addKnownFlyout(spells, spell)
+          elseif not kind or kind == "SPELL" then
             local fallback
             label, subtext, fallback = api(GetSpellBookItemName, slot, BOOKTYPE_SPELL or "spell")
             id = spell or fallback
@@ -1556,6 +1596,111 @@ local function collectSpellbook()
     end
   end
   return { tabs = tabs }
+end
+
+-- These IDs describe use effects, not training recipes or NPC portals. Only owned items and learned spells qualify.
+local TRAVEL_ITEMS = {
+  [6948] = { name = "Hearthstone", bind = true },
+  [17191] = { name = "Scepter of Celebras", destination = "Earth Song Falls, Maraudon", useIn = "Maraudon portal pedestal" },
+  [18984] = { name = "Dimensional Ripper - Everlook", destination = "Everlook", equip = "trinket" },
+  [18986] = { name = "Ultrasafe Transporter: Gadgetzan", destination = "Gadgetzan", equip = "trinket" },
+  [21711] = { name = "Lunar Festival Invitation", destination = "Moonglade", useIn = "Greater Moonlight during Lunar Festival" },
+  [30542] = { name = "Dimensional Ripper - Area 52", destination = "Area 52", equip = "trinket" },
+  [30544] = { name = "Ultrasafe Transporter: Toshley's Station", destination = "Toshley's Station", equip = "trinket" },
+  [243229] = { name = "Hearthstone of the Dawn", destination = "Light's Hope Chapel" },
+  [260819] = { name = "EZ-Thro Field Transporter: Gadgetzan", destination = "Gadgetzan", equip = "trinket" },
+  [260820] = { name = "SAF-T Emergency Ripper: Everlook", destination = "Everlook", equip = "trinket" },
+  [260821] = { name = "EZ and SAF Field Transporter: Mt. Hyjal", destination = "Kaylaena's Workshop, Mount Hyjal", equip = "trinket" },
+  [260823] = { name = "Dimensional Transporter - Mt. Hyjal", destination = "Kaylaena's Workshop, Mount Hyjal" },
+  [260830] = { name = "SAF-T Teleport", destination = "20 yards forward" },
+  [282006] = { name = "Crumbling Hearthstone", destination = "Stormwind" },
+  [284163] = { name = "Scarlet Hearthstone", bind = true }, -- the usable bag item
+}
+for _, id in ipairs({22589, 22630, 22631, 22632}) do
+  TRAVEL_ITEMS[id] = { name = "Atiesh, Greatstaff of the Guardian", destination = "Karazhan", equip = "weapon" }
+end
+for rank, id in ipairs({17691, 17900, 17901, 17902, 17903, 17904}) do
+  TRAVEL_ITEMS[id] = { name = "Stormpike Insignia Rank " .. rank, destination = "Dun Baldar",
+    equip = "trinket", useIn = "Alterac Valley" }
+end
+for rank, id in ipairs({17690, 17905, 17906, 17907, 17908, 17909}) do
+  TRAVEL_ITEMS[id] = { name = "Frostwolf Insignia Rank " .. rank, destination = "Frostwolf Keep",
+    equip = "trinket", useIn = "Alterac Valley" }
+end
+
+local TRAVEL_SPELLS = {
+  [556] = { name = "Astral Recall", bind = true },
+  [1953] = { name = "Blink", destination = "Up to 20 yards forward" },
+  [18960] = { name = "Teleport: Moonglade", destination = "Moonglade" },
+  [1297659] = { name = "Teleport: Dalaran", destination = "Dalaran", reagent = 17031 },
+}
+for _, city in ipairs({
+  {"Stormwind", 3561, 10059}, {"Ironforge", 3562, 11416}, {"Darnassus", 3565, 11419},
+  {"Orgrimmar", 3567, 11417}, {"Undercity", 3563, 11418}, {"Thunder Bluff", 3566, 11420},
+}) do
+  local destination, teleport, portal = unpack(city)
+  TRAVEL_SPELLS[teleport] = { name = "Teleport: " .. destination, destination = destination, reagent = 17031 }
+  TRAVEL_SPELLS[portal] = { name = "Portal: " .. destination, destination = destination, reagent = 17032 }
+end
+
+-- Reuse the regular ownership captures. Cooldown events only read cooldowns for matching IDs.
+local travelInputs = { bags = false, equip = false, spellbook = false }
+local function spellCooldown(id, clock)
+  local info = api(C_Spell and C_Spell.GetSpellCooldown, id)
+  if type(info) == "table" then return cooldownRemaining(info.startTime, info.duration, info.isEnabled, clock) end
+  local start, duration, enabled = api(GetSpellCooldown, id)
+  return cooldownRemaining(start, duration, enabled, clock)
+end
+
+local function travelReady(remaining, requirementMet)
+  if requirementMet == false or (remaining and remaining > 0) then return false end
+  if requirementMet and remaining == 0 then return true end
+end
+
+local function collectTravel()
+  local bags, equip, book = travelInputs.bags, travelInputs.equip, travelInputs.spellbook
+  if not (bags or equip or book) then return nil, "no travel ownership capture" end
+  local counts, equipped, owned, learned = {}, {}, {}, {}
+  for _, row in ipairs(bags and bags.items or {}) do
+    counts[row[1]] = row[2]
+    if TRAVEL_ITEMS[row[1]] then owned[row[1]] = true end
+  end
+  for _, row in ipairs(equip and equip.items or {}) do
+    if TRAVEL_ITEMS[row[2]] then equipped[row[2]], owned[row[2]] = row[1], true end
+  end
+  for _, tab in ipairs(book and book.tabs or {}) do
+    for _, spell in ipairs(tab.spells) do
+      if TRAVEL_SPELLS[spell.id] then learned[spell.id] = spell end
+    end
+  end
+
+  local options = {}
+  local clock, bind = api(GetTime), api(GetBindLocation)
+  for id in pairs(owned) do
+    local def, slot = TRAVEL_ITEMS[id], equipped[id]
+    local name = api(ItemInfo, id)
+    local row = { kind = "item", id = id, name = type(name) == "string" and name or def.name,
+      destination = def.bind and bind or def.destination, useIn = def.useIn, remainingSeconds = itemCooldown(id, clock, slot) }
+    if def.equip and equip then
+      row.equipped = slot ~= nil
+      if not slot and def.equip == "trinket" then row.equipCooldownSeconds = 30 end
+    end
+    row.ready = travelReady(row.remainingSeconds, not def.equip or row.equipped)
+    options[#options + 1] = row
+  end
+  for id, spell in pairs(learned) do
+    local def = TRAVEL_SPELLS[id]
+    local row = { kind = "spell", id = id, name = spell.name or def.name,
+      destination = def.bind and bind or def.destination, remainingSeconds = spellCooldown(id, clock), reagentId = def.reagent }
+    if def.reagent and bags then row.reagentCount = counts[def.reagent] or 0 end
+    row.ready = travelReady(row.remainingSeconds, not def.reagent or (row.reagentCount and row.reagentCount > 0))
+    options[#options + 1] = row
+  end
+  table.sort(options, function(a, b)
+    if a.kind ~= b.kind then return a.kind < b.kind end
+    return a.id < b.id
+  end)
+  return { options = options }
 end
 
 -- Pet book and pet bar entries pack the action state into the high byte of the id (0x07 command,
@@ -1784,7 +1929,7 @@ local collectors = {
   player = collectPlayer, quests = collectQuests, skills = collectSkills,
   recipes = collectRecipes, bags = collectBags, bank = collectBank, mail = collectMail,
   lockouts = collectLockouts, prices = collectPrices, pos = collectPos, equip = collectEquip, rep = collectRep, talents = collectTalents, legacy = collectLegacy,
-  stats = collectStats, pet = collectPet, auras = collectAuras, meta = collectMeta, repair = collectRepair,
+  stats = collectStats, pet = collectPet, auras = collectAuras, meta = collectMeta, travel = collectTravel, repair = collectRepair,
   actionbars = collectActionbars, macros = collectMacros, spellbook = collectSpellbook, pvp = collectPvp,
   achievements = collectAchievements, collections = collectCollections, combatIdentity = collectCombatIdentity,
 }
@@ -1792,7 +1937,7 @@ local collectors = {
 local schedule
 local function run(kind)
   if kind == "mail" and not mailboxOpen then return end -- read only while the mailbox is open
-  if (kind == "stats" or kind == "auras" or kind == "recipes" or kind == "spellbook" or kind == "actionbars" or kind == "macros")
+  if (kind == "stats" or kind == "auras" or kind == "recipes" or kind == "spellbook" or kind == "travel" or kind == "actionbars" or kind == "macros")
     and api(InCombatLockdown) then
     pending[kind] = true
     return
@@ -1803,6 +1948,10 @@ local function run(kind)
     if kind ~= "repair" then pending[kind] = true end
     emit("error", { kind = kind, err = "collector_failed", combat = api(InCombatLockdown) }, true)
     return
+  end
+  if travelInputs[kind] ~= nil then
+    travelInputs[kind] = data or false
+    schedule("travel")
   end
   if data == nil then
     emit(kind .. ".unavailable", { reason = reason })
@@ -1853,7 +2002,7 @@ local events = {
   PLAYER_PVP_KILLS_CHANGED = "pvp", PLAYER_PVP_RANK_CHANGED = "pvp", HONOR_XP_UPDATE = "pvp", PLAYER_ENTERING_BATTLEGROUND = "pvp",
   ACHIEVEMENT_EARNED = "achievements", NEW_MOUNT_ADDED = "collections", NEW_PET_ADDED = "collections", NEW_TOY_ADDED = "collections",
   PET_TRAINING_POINTS_CHANGED = "pet", PET_UI_UPDATE = "pet", PET_BAR_UPDATE = "pet", PET_TALENT_UPDATE = "pet",
-  CURRENCY_DISPLAY_UPDATE = "meta", HEARTHSTONE_BOUND = "meta",
+  CURRENCY_DISPLAY_UPDATE = "meta", HEARTHSTONE_BOUND = "meta", BAG_UPDATE_COOLDOWN = "meta", SPELL_UPDATE_COOLDOWN = "travel",
   TRAIT_CONFIG_UPDATED = "legacy", TRAIT_NODE_CHANGED = "legacy",
   CHARACTER_POINTS_CHANGED = "talents", PLAYER_TALENT_UPDATE = "talents", ACTIVE_TALENT_GROUP_CHANGED = "talents",
   UPDATE_FACTION = "rep", CHAT_MSG_COMBAT_FACTION_CHANGE = "rep",
@@ -1899,7 +2048,8 @@ local function capabilities()
     "HasPetSpells", "GetSpellBookItemName", "C_SpellBook.HasPetSpells", "Enum.SpellBookSpellBank.Pet", "C_Spell.GetSpellSubtext",
     "GetPetActionInfo", "GetUnspentTalentPoints", "Enum.TraitConfigType", "C_Traits.GetConfigsByType",
     "C_UnitAuras.GetAuraDataByIndex", "UnitBuff", "GetBindLocation", "C_CurrencyInfo.GetCurrencyListInfo", "GetCurrencyListInfo",
-    "GetActionInfo", "GetNumMacros", "GetMacroInfo", "GetNumSpellTabs", "GetSpellTabInfo", "GetSpellBookItemInfo",
+    "C_Container.GetItemCooldown", "GetItemCooldown", "GetInventoryItemCooldown", "C_Spell.GetSpellCooldown", "GetSpellCooldown",
+    "GetActionInfo", "GetNumMacros", "GetMacroInfo", "GetNumSpellTabs", "GetSpellTabInfo", "GetSpellBookItemInfo", "GetFlyoutInfo", "GetFlyoutSlotInfo",
     "C_SpellBook.GetNumSpellBookSkillLines", "C_SpellBook.GetSpellBookItemInfo", "C_SpellBook.IsSpellBookItemLowRank", "UnitUsesAmmo", "UnitGUID",
     "GetPVPLifetimeStats", "GetPVPSessionStats", "GetPVPYesterdayStats", "GetPVPThisWeekStats", "UnitPVPRank", "GetPVPRankInfo",
     "GetPVPRankProgress", "UnitHonor", "GetHonorCurrency", "GetNumCompletedAchievements", "GetTotalAchievementPoints",
@@ -2131,6 +2281,7 @@ frame:SetScript("OnEvent", function(_, event, arg1, ...)
       schedule(kind, kind == "recipes" and 1 or 0.5)
       if event == "PLAYER_EQUIPMENT_CHANGED" then schedule("stats", 1); schedule("bags", 1) end
       if kind == "skills" then schedule("meta", 1) end
+      if event == "BAG_UPDATE_COOLDOWN" or event == "HEARTHSTONE_BOUND" then schedule("travel") end
       if event == "ZONE_CHANGED_NEW_AREA" then schedule("pos", 0.6); run("combatIdentity") end
       if kind == "macros" or kind == "spellbook" then schedule("actionbars", 1) end
       if event == "SPELLS_CHANGED" and api(UnitExists, "pet") then schedule("pet", 1) end

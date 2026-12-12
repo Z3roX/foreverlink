@@ -6,7 +6,7 @@
   <a href="https://github.com/hubeiqiao/foreverlink/actions/workflows/ci.yml"><img src="https://github.com/hubeiqiao/foreverlink/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="docs/assets/badges/license.svg" alt="MIT 许可证"></a>
   <a href="addon/ForeverLink/ForeverLink.toc"><img src="docs/assets/badges/forever.svg" alt="魔兽世界：无限 1.60，界面版本 16001"></a>
-  <a href="https://modelcontextprotocol.io"><img src="docs/assets/badges/mcp.svg" alt="MCP，8 个只读工具"></a>
+  <a href="https://modelcontextprotocol.io"><img src="docs/assets/badges/mcp.svg" alt="MCP，9 个只读工具"></a>
   <a href="https://www.curseforge.com/wow/addons/foreverlink"><img src="docs/assets/badges/curseforge.svg" alt="CurseForge 上的 ForeverLink 插件"></a>
 </p>
 
@@ -84,7 +84,7 @@ https://github.com/user-attachments/assets/9fe9014c-0eaf-4876-add5-532d7f06450b
   <img src="docs/assets/how-it-works@2x.png" alt="魔兽世界：无限 中的 ForeverLink 插件记录你的角色，交给你电脑上的 ForeverLink 客户端，再由它向 ChatGPT 或 Claude 提供 8 个只读工具。每个回答都可以用到装备与属性、背包银行与金币、任务与声望、专业与配方、拍卖与价格，以及团本准备情况。两种连接方式：在你的电脑上通过 stdio 连接 Claude Desktop、Claude Code、Codex、Gemini CLI、Cursor 等本地 MCP 客户端；或通过你自己的 Cloudflare Worker，以 HTTPS 和 OAuth 连接 ChatGPT 等远程 MCP 客户端。只读，不读内存，不自动操作，不交易也不上架拍卖，并过滤其他玩家的信息。" width="100%">
 </p>
 
-插件用 `C_Log` 把记录写进客户端的本地日志，它保存的状态会在 `/reload`、登出或退出游戏时写入硬盘。ForeverLink 客户端持续读取这些文件，只保留一个角色的记录，并把它们作为八个工具提供出去。每个工具都标记为只读。
+插件用 `C_Log` 把记录写进客户端的本地日志，它保存的状态会在 `/reload`、登出或退出游戏时写入硬盘。ForeverLink 客户端持续读取这些文件，只保留一个角色的记录，并通过八个数据工具提供查询，另有一个工具用于显示角色概览和团本准备卡片。每个工具都标记为只读。
 
 英雄榜这条路不经过插件。你给出角色的名字和姓氏后，服务器会打开这个角色在魔兽世界：无限官方英雄榜上的公开页面，读取暴雪嵌在页面里的角色数据（装备、天赋、属性、专业），为你的账户保存一份精简副本。只有你提问时才会重新读取，最多 30 分钟一次；插件和英雄榜都有的数据以插件为准。
 

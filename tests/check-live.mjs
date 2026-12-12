@@ -77,7 +77,7 @@ assert.equal(plan.vendorBreakEven, false)
 
 // Status transitions.
 const c1 = live.characters['x-1']
-assert.equal(feedStatus(live, c1, now + 400).status, 'companion_offline')
+assert.equal(feedStatus(live, c1, now + 400).status, 'capture_stale')
 assert.equal(feedStatus({...live, heartbeat: {at: now + 395, gameRunning: true}}, c1, now + 400).status, 'addon_silent')
 assert.equal(feedStatus({...live, heartbeat: {at: now, gameRunning: false}}, c1, now).status, 'game_closed')
 // Cloud uploads stop after the game closes, so the last heartbeat ages: it still means the game closed.
@@ -86,7 +86,7 @@ assert.equal(lastClosed.status, 'game_closed')
 assert.equal(lastClosed.companionHeartbeatAgeSeconds, 6 * 3600)
 assert.doesNotMatch(lastClosed.explain, /reconnect|reinstall/)
 for (const gameRunning of [true, undefined]) {
-  assert.equal(feedStatus({...live, heartbeat: {at: now, gameRunning}}, c1, now + 400).status, 'companion_offline')
+  assert.equal(feedStatus({...live, heartbeat: {at: now, gameRunning}}, c1, now + 400).status, 'capture_stale')
 }
 assert.equal(feedStatus({...live, heartbeat: {gameRunning: false}}, c1, now).status, 'companion_offline')
 for (const [version, needsUpdate] of [[undefined, true], ['0.4.9', true], ['0.4.100', false], ['untrusted text', true]]) {

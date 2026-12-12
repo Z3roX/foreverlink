@@ -16,13 +16,14 @@ const rpc = async (method, params) => (await (await send('/mcp', read, {jsonrpc:
 const listing = await rpc('tools/list')
 const tools = [...listing.result.tools.map(x => x.name), ...(process.env.FOREVER_BENCH_ALIASES || '').split(',').filter(Boolean)]
 const args = {id, item: '2453', quest: '7848', instance: 'MC', limit: 5}
-const routes = {character: 'detail', journal: 'quests', equipment: 'upgrades', economy: 'price', activity: 'farm', readiness: 'raid', combat: 'encounters', professions: 'recipes'}
+const routes = {character: 'detail', journal: 'quests', equipment: 'upgrades', economy: 'price', activity: 'farm', readiness: 'raid', combat: 'encounters', professions: 'recipes', character_card: 'overview'}
 const out = {}
 for (const name of tools) {
+  const argumentsForTool = name === 'character_card' ? {view: routes[name]} : {...args, view: routes[name]}
   const times = []
   for (let i = 0; i < repetitions + 2; i++) {
     const started = performance.now()
-    const response = await rpc('tools/call', {name, arguments: {...args, view: routes[name]}})
+    const response = await rpc('tools/call', {name, arguments: argumentsForTool})
     if (response.error) throw Error(name + ': ' + response.error.message)
     if (i >= 2) times.push(performance.now() - started)
   }

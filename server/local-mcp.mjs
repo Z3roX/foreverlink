@@ -13,7 +13,7 @@ import {assembleState, callTool, instructions, mergeMarket, needsMarket, serverI
 import {loadCatalog, needsCatalog, needsEquipmentNames, needsNews, resolveTool, tools} from './tool-query.mjs'
 import {FARM_DAYS} from './farm-tools.mjs'
 import {newsRegion} from './forever-news.mjs'
-import {cardResources, readCardResource} from './character-card.mjs'
+import {cardResources, cardTool, readCardResource} from './character-card.mjs'
 import {ArmoryCache, loadArmory} from './armory.mjs'
 
 const {values: options} = parseArgs({options: {
@@ -140,7 +140,7 @@ async function main() {
       const now = Date.now() / 1000
       const input = await readState(name, now, args.lang ?? 'en')
       input.armory = await loadArmory(name, args, armory, {hasAddon: Boolean(input.owner)})
-      return callTool(name, args, input, now)
+      return callTool(name, args, input, now, {renderCard: params.name === cardTool.name})
     } catch {
       throw new McpError(ErrorCode.InvalidParams, 'Check snapshot, character and arguments')
     }

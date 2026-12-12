@@ -52,6 +52,62 @@ class LiveTest(unittest.TestCase):
         self.assertFalse(uploader.pause.exists())
         send.assert_called_once()
 
+    def test_cached_cloud_capture_during_socket_gap_reports_its_age(self):
+        node = shutil.which('node')
+        if not node:
+            self.skipTest('node is not installed')
+        start = 1796400300
+        socket = Mock(connected=True)
+        uploader = live.CloudUploader('https://fixture.example', lambda: 'x', self.dir / 'market', 30,
+                                      socket=socket)
+        uploads = []
+        status_checks = []
+        question_waiting = False
+
+        def open_request(request, *, timeout):
+            if request.full_url.endswith('/live/status'):
+                status_checks.append(clock.return_value)
+                response = Mock(read=Mock(return_value=json.dumps({'due': question_waiting}).encode()))
+            else:
+                self.assertEqual(request.full_url, 'https://fixture.example/live')
+                uploads.append(json.loads(request.data))
+                response = Mock(status=204, headers={'X-ForeverLink-Pull': '1'})
+            return nullcontext(response)
+
+        def send(offset, beat):
+            clock.return_value = offset
+            wall.return_value = start + offset
+            return uploader.send({
+                'version': 1, 'updatedAt': wall.return_value, 'currentCharacter': 'fixture',
+                'heartbeat': {'at': start + beat, 'gameRunning': True, 'companionVersion': live.COMPANION_VERSION},
+                'characters': {'fixture': {'sections': {'player': {'lineTime': start, 'data': {}}}}},
+            }, b'{}', None)
+
+        with patch('live.time.monotonic') as clock, patch('live.time.time') as wall, \
+                patch.object(uploader, 'open', side_effect=open_request):
+            self.assertTrue(send(0, 0))
+            self.assertIsNone(send(180, 180))
+            socket.connected = False
+            self.assertFalse(send(181, 180))
+            question_waiting = True
+            self.assertIsNone(send(300, 300))
+            self.assertEqual(len(uploads), 1)
+            self.assertTrue(send(301, 300))
+        self.assertEqual(status_checks, [181, 301])
+        self.assertEqual([doc['heartbeat']['at'] for doc in uploads], [start, start + 300])
+        script = ("import {feedStatus} from './server/live-tools.mjs';import fs from 'node:fs';"
+                  "const [cached, recovered] = JSON.parse(fs.readFileSync(0, 'utf8'));"
+                  "const now = recovered.updatedAt;"
+                  "const feed = doc => feedStatus(doc, doc.characters.fixture, now);"
+                  "process.stdout.write(JSON.stringify([feed(cached), feed(recovered)]));")
+        out = subprocess.run([node, '--input-type=module', '-e', script], input=json.dumps(uploads), cwd=ROOT,
+                             check=True, capture_output=True, text=True).stdout
+        cached, recovered = json.loads(out)
+        self.assertEqual(cached['status'], 'capture_stale')
+        self.assertEqual(cached['companionHeartbeatAgeSeconds'], 301)
+        self.assertNotRegex(cached['explain'], r'disconnected|offline|reconnect')
+        self.assertEqual(recovered['status'], 'live')
+
     def test_closed_uploader_drains_all_acknowledged_history_batches(self):
         uploader = live.CloudUploader('https://fixture.example', lambda: 'x', self.dir / 'market', 30)
         closed = {'heartbeat': {'gameRunning': False}, 'farm': {'events': [{}]}}
@@ -415,6 +471,86 @@ class LiveTest(unittest.TestCase):
             items = json.loads(out)['characters']['id-Hunterx']['sections']['equip']['data']['items']
             self.assertEqual([row[2].get('itemLevel') for row in items], levels)
             self.assertNotIn('Private', out)
+
+    def test_hearthstone_meta_capture_and_upload(self):
+        lines = addon_lines('hearthstone')
+        captures = [i for i, line in enumerate(lines) if ' meta 1/1 ' in line]
+        expected = [
+            (1796400000, 'Fixture Inn', {'remainingSeconds': 60, 'ready': False}),
+            (1796400010, 'Fixture Inn', {'remainingSeconds': 50, 'ready': False}),
+            (1796400070, 'Fixture Harbor', {'remainingSeconds': 0, 'ready': True}),
+            (1796400071, 'Fixture Harbor', None),
+        ]
+        self.assertEqual(len(captures), len(expected))
+        for i, (at, bind, cooldown) in zip(captures, expected):
+            with self.subTest(capture=at):
+                st = self.state_from(as_general_log(lines[:i + 1]))
+                caps = st.snapshot()['characters']['id-Hunterx']['client']['data']['caps']
+                self.assertTrue(caps['C_Container.GetItemCooldown'])
+                upload = live.project_upload(st.snapshot(include_market=False))
+                meta = upload['characters']['id-Hunterx']['sections']['meta']
+                self.assertEqual(meta['eventTime'], at)
+                self.assertEqual(meta['data']['bindLocation'], bind)
+                self.assertEqual(meta['data'].get('hearthCooldown'), cooldown)
+
+        old = self.state_from(as_general_log(addon_lines('basic')))
+        meta = live.project_upload(old.snapshot())['characters']['id-Hunterx']['sections']['meta']['data']
+        self.assertEqual(meta['bindLocation'], 'Darnassus')
+        self.assertNotIn('hearthCooldown', meta)
+
+    def travel_captures(self, scenario):
+        state = live.State(fake_alias, now=lambda: 1796400300)
+        captures = {}
+        for line in addon_lines(scenario):
+            state.feed_general(line)
+            row = state.data['characters'].get('id-Hunterx', {}).get('sections', {}).get('travel')
+            if row and row['eventTime'] not in captures:
+                upload = live.project_upload(state.snapshot(include_market=False))
+                travel = upload['characters']['id-Hunterx']['sections']['travel']['data']['options']
+                captures[row['eventTime']] = {option['id']: option for option in travel}
+        return captures
+
+    def test_travel_engineer_reports_equip_delay_and_removes_lost_items(self):
+        first, swapped, cooldown_ended, removed = self.travel_captures('travel-engineer').values()
+        self.assertEqual(set(first), {18984, 18986})
+        self.assertEqual(first[18984], {
+            'kind': 'item', 'id': 18984, 'name': 'Dimensional Ripper - Everlook',
+            'destination': 'Everlook', 'equipped': True, 'remainingSeconds': 122, 'ready': False,
+        })
+        self.assertEqual(first[18986], {
+            'kind': 'item', 'id': 18986, 'name': 'Ultrasafe Transporter: Gadgetzan',
+            'destination': 'Gadgetzan', 'equipped': False, 'equipCooldownSeconds': 30,
+            'remainingSeconds': 0, 'ready': False,
+        })
+        self.assertEqual(swapped[18984]['equipCooldownSeconds'], 30)
+        self.assertEqual(swapped[18986]['remainingSeconds'], 30)
+        self.assertTrue(swapped[18986]['equipped'])
+        self.assertNotIn('equipCooldownSeconds', swapped[18986])
+        self.assertTrue(cooldown_ended[18986]['ready'])
+        self.assertEqual(set(removed), {18986})
+
+    def test_travel_mage_uses_learned_spells_and_counts_the_right_runes(self):
+        first, refreshed, restocked = self.travel_captures('travel-mage').values()
+        self.assertEqual(list(first), [3561, 11416, 1297659])
+        self.assertEqual(first[3561], {
+            'kind': 'spell', 'id': 3561, 'name': 'Teleport: Stormwind', 'destination': 'Stormwind',
+            'reagentId': 17031, 'reagentCount': 2, 'remainingSeconds': 12, 'ready': False,
+        })
+        self.assertTrue(refreshed[3561]['ready'])
+        self.assertEqual((first[11416]['reagentId'], first[11416]['reagentCount']), (17032, 0))
+        self.assertFalse(first[11416]['ready'])
+        self.assertEqual((restocked[11416]['reagentCount'], restocked[11416]['ready']), (1, True))
+        self.assertEqual((first[1297659]['destination'], first[1297659]['ready']), ('Dalaran', True))
+
+    def test_travel_bind_refresh_hearthstone_astral_recall_and_moonglade(self):
+        first, rebound = self.travel_captures('travel-hearth').values()
+        self.assertEqual(list(first), [6948])
+        self.assertEqual(first[6948]['destination'], 'Fixture Inn')
+        self.assertEqual(rebound[6948]['destination'], 'Fixture Harbor')
+        first, rebound = self.travel_captures('travel-shaman').values()
+        self.assertEqual((first[556]['destination'], rebound[556]['destination']), ('Fixture Inn', 'Fixture Harbor'))
+        druid, = self.travel_captures('travel-druid').values()
+        self.assertEqual((druid[18960]['destination'], druid[18960]['ready']), ('Moonglade', True))
 
     def test_mailbox_ingest_keeps_stock_only_and_survives_restart(self):
         now = 1796400010

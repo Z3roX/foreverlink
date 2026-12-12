@@ -13,6 +13,10 @@ local FEEDBACK = {
   zh = "有问题欢迎反馈：GitHub 或 X @hubeiqiao",
   en = "Questions or bugs? GitHub or X @hubeiqiao",
 }
+local COMBAT = {
+  zh = "ForeverLink：战斗中无法打开设置，脱战后再试。",
+  en = "ForeverLink: settings can't open in combat. Try again after combat.",
+}
 local VOICE = {
   zh = { id = "voice", art = "ask", button = "打开图文教程", head = "边玩边语音问 ChatGPT",
     body = "在 ChatGPT 网页版或桌面版新开对话，输入 @ 选择 ForeverLink，再点输入框右侧的语音按钮。戴上耳机，回到游戏，直接说「我离崇拜还差多少声望？」「我的命中够了吗？」ChatGPT 会读取你角色的最新数据再回答。" },
@@ -144,7 +148,7 @@ function ForeverLinkGuideText()
   local t = text()
   return {
     addon = CHECK .. t.addon, helper = helperInstalled() and (CHECK .. t.helper) or t.nudge,
-    voice = VOICE[t.lang], feedback = FEEDBACK[t.lang], mcp = MCP, copy = t.copy,
+    voice = VOICE[t.lang], feedback = FEEDBACK[t.lang], combat = COMBAT[t.lang], mcp = MCP, copy = t.copy,
   }
 end
 

@@ -122,7 +122,7 @@ for (const name of expected.filter(f => f.startsWith('skills/'))) {
   assert.match(body, /Never suggest automation, bots,[^\n]*memory reading/, `${name}: no automation`)
   assert.match(body, /Never call WoW Forever a private server/, `${name}: wording`)
   assert.ok(body.includes('魔兽世界：无限'), `${name}: Chinese game name`)
-  for (const [, toolName, view] of body.matchAll(/`([a-z]+)` with `view: "([a-z]+)"`/g)) {
+  for (const [, toolName, view] of body.matchAll(/`([a-z_]+)` with `view: "([a-z]+)"`/g)) {
     assert.ok(tool.get(toolName)?.includes(view), `${name}: ${toolName} view ${view}`)
   }
   for (const [, span] of body.matchAll(/`([A-Za-z_][\w.]*)`/g)) {
@@ -139,7 +139,9 @@ assert.match(fightSkill, /`character` with `view: "talents"`/, 'spec comes from 
 assert.match(fightSkill, /WoW Forever is not Classic Era/)
 assert.match(fightSkill, /"unverified for Forever"/)
 assert.match(fightSkill, /Never invent/)
-assert.match(files.get('skills/raid-readiness/SKILL.md').toString('utf8'), /`readiness` with `view: "raid"`/)
+const raidSkill = files.get('skills/raid-readiness/SKILL.md').toString('utf8')
+assert.match(raidSkill, /`character_card` with `view: "raid"`/)
+assert.match(raidSkill, /`readiness` with `view: "raid"`/)
 
 // No secrets or per-user data: every player downloads the same file.
 for (const [name, data] of files) {

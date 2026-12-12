@@ -32,8 +32,13 @@ guide:SetSize(180, 26)
 guide:SetPoint("TOPLEFT", helper, "BOTTOMLEFT", 0, -12)
 guide:SetText(t.voice.button)
 guide:SetScript("OnClick", function()
+  -- Hiding the Blizzard settings frame directly from addon code taints the UI panel manager,
+  -- which later blocks protected actions. Close it through Blizzard's own path instead.
   local settingsFrame = modern and SettingsPanel or InterfaceOptionsFrame
-  if settingsFrame then settingsFrame:Hide() end
+  if settingsFrame then
+    if settingsFrame.Close then settingsFrame:Close(true)
+    elseif HideUIPanel then HideUIPanel(settingsFrame) end
+  end
   ForeverLinkGuideShow()
 end)
 
@@ -68,6 +73,10 @@ else
 end
 
 function ForeverLinkOptionsOpen()
+  if InCombatLockdown and InCombatLockdown() then
+    print(t.combat)
+    return
+  end
   if category and Settings.OpenToCategory then
     Settings.OpenToCategory(category:GetID())
   elseif not modern and InterfaceOptionsFrame_OpenToCategory then

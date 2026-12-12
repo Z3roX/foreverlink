@@ -9,7 +9,7 @@ description: Review the player's own performance in a completed WoW Forever boss
 
 Call `character` with `view: "status"`. Read `feed.status`:
 
-- `live`, `game_closed` or `addon_silent`: continue, and say how old the data is.
+- `live`, `game_closed`, `addon_silent` or `capture_stale`: continue, and say how old the data is.
 - `companion_offline`: the data is from the last upload. Tell the player to start the ForeverLink helper on the computer where they play. If they reinstalled ForeverLink or moved to another computer, tell them to reconnect ForeverLink in this AI app. Then review what was saved, labelled as old.
 - `no_live_data`: combat data needs the ForeverLink addon and helper. Say so and stop.
 

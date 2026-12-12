@@ -245,10 +245,12 @@ test('Live item levels fill the card and loadout without a gear catalog', () => 
   assert.equal(input.gear, undefined)
   for (const [tool, args] of [['character', {view: 'detail'}], ['readiness', {view: 'loadout'}]]) {
     const result = callTool(resolveTool(tool, args), args, input, at + 1).structuredContent
-    assert.equal(result.card.itemLevel, 61.5, tool)
-    assert.deepEqual(result.card.equipment.slice(0, 3).map(row => row.itemLevel), [63, 60, null])
     assert.deepEqual(result.equipment.map(row => row.itemLevel), [63, 60, undefined, undefined, undefined, 1])
   }
+  const args = {view: 'overview'}
+  const {card} = callTool(resolveTool('character_card', args), args, input, at + 1, {renderCard: true}).structuredContent
+  assert.equal(card.itemLevel, 61.5)
+  assert.deepEqual(card.equipment.slice(0, 3).map(row => row.itemLevel), [63, 60, null])
 })
 
 test('A BagBrother save written after the last live equip record keeps live item levels for the same items', () => {
@@ -278,9 +280,11 @@ test('A BagBrother save written after the last live equip record keeps live item
     assert.notEqual(rows[3].name, 'Fixture Shoulders')
     // The saved link said no enchant: the live enchant does not override it.
     assert.deepEqual([rows[5].itemLevel, rows[5].enchant], [61, 'none'])
-    assert.deepEqual(result.card.equipment.map(row => row.itemLevel), [63, 61, 60, null], tool)
-    assert.equal(result.card.itemLevel, 61.3, tool)
   }
+  const args = {view: 'overview'}
+  const {card} = callTool(resolveTool('character_card', args), args, input, liveAt + 120, {renderCard: true}).structuredContent
+  assert.deepEqual(card.equipment.map(row => row.itemLevel), [63, 61, 60, null])
+  assert.equal(card.itemLevel, 61.3)
   const upgrades = callTool('gear_upgrades', {}, input, liveAt + 120).structuredContent
   assert.deepEqual(Object.fromEntries(upgrades.slots.flatMap(slot => slot.current).map(row => [row.item, row.itemLevel])),
     {900: 63, 901: 60, 999: null, 904: 61})

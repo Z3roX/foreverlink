@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import {verifySiteDownloads} from '../server/deploy.mjs'
 import {spawnSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
-import {existsSync, mkdtempSync, rmSync} from 'node:fs'
+import {existsSync, mkdtempSync, rmSync, statSync} from 'node:fs'
 import {readFile} from 'node:fs/promises'
 import {createRequire} from 'node:module'
 import {tmpdir} from 'node:os'
@@ -67,11 +67,11 @@ for (const [lang, home, guide, expected] of [
 ]) {
   const voice = home.match(/<section id="voice">([\s\S]*?)<\/section>/)?.[1]
   assert.ok(voice && home.indexOf(voice) > home.indexOf('class="hero"') && home.indexOf(voice) < home.indexOf('id="connect"'), lang)
-  assert.equal(home.match(/<video /g)?.length, 1)
+  assert.equal(home.match(/<video /g)?.length, 2)
   assert.doesNotMatch(guide, /<video /)
   const video = voice.match(/<video [^>]+>/)[0]
-  for (const attr of ['controls', 'playsinline', 'preload="none"', 'width="1080"', 'height="1440"',
-    `src="/media/voice-${lang}.mp4"`, `poster="/media/voice-${lang}.jpg"`]) assert.ok(video.includes(attr), attr)
+  for (const attr of ['controls', 'playsinline', 'preload="none"', 'width="720"', 'height="960"',
+    `src="/media/hero-voice-${lang}.mp4"`, `poster="/media/hero-voice-${lang}.webp"`]) assert.ok(video.includes(attr), attr)
   assert.doesNotMatch(video, /autoplay/)
   const list = /<ol class="steps voice-steps">(.*?)<\/ol>/s
   const steps = voice.match(list)[1]
@@ -166,18 +166,25 @@ for (const [home, guidePath, count, gameTitle, headings] of [
   assert.equal(hero.match(/<h1>(.*?)<\/h1>/)[1].replace(/<[^>]+>/g, ''),
     lang === 'en' ? 'Ask ChatGPT about your character' : '边玩边问 ChatGPT')
   assert.match(intro, lang === 'en' ? /Type or talk while you play/ : /打字或说话/)
-  const [voiceName, question, reply, watch, sample] = lang === 'en'
-    ? ['ChatGPT Voice', 'When can I get my 18-slot bag?',
-      "You're very close. You're Friendly with Barkskin Burrow at <strong>4,305 / 6,000</strong> with 69 beads. After your last two quests you only need <strong>120 more reputation</strong>.",
-      'Watch the voice chat', 'What should I sell today?']
-    : ['ChatGPT 语音', '那我现在的命中是够的吗？',
-      '够了。算上装备和修正，你总共有 <strong>10.8%</strong> 命中。猎人打 63 级团本 Boss 只要 <strong>8%</strong> 就够了。',
-      '看语音实录', '今天拍卖行挂什么最赚？']
-  assert.doesNotMatch(hero, /<img\b|voice-chat-|class="excerpt"/)
-  assert.ok(hero.includes(`</svg>${voiceName}<svg`))
-  assert.ok(hero.includes(`<dd class="question">${question}</dd>`))
-  assert.ok(hero.includes(`<dd class="reply">${reply}</dd>`))
-  assert.equal(hero.match(/<a class="watch" href="#voice">.*?<\/svg>(.*?)<\/a>/s)?.[1], watch)
+  const sample = lang === 'en' ? 'What should I sell today?' : '今天拍卖行挂什么最赚？'
+  assert.doesNotMatch(hero, /<img\b|voice-chat-|class="excerpt"|class="(?:encounter|transcript|watch)"/)
+  // The voice promo plays muted and looped beside the promise; its poster is preloaded, not the video.
+  const clip = hero.match(/<video [^>]+>/)[0]
+  for (const attr of ['autoplay', 'muted', 'loop', 'playsinline', 'preload="metadata"', 'width="720"', 'height="960"',
+    `poster="/media/hero-voice-${lang}.webp"`, 'aria-label="']) assert.ok(clip.includes(attr), attr)
+  assert.ok(hero.includes(`<source src="/media/hero-voice-${lang}.mp4" type="video/mp4">`), lang)
+  assert.ok(home.includes(`<link rel="preload" href="/media/hero-voice-${lang}.webp" as="image" type="image/webp" fetchpriority="high">`), lang)
+  assert.doesNotMatch(home, /rel="preload"[^>]+\.mp4/)
+  for (const control of ['clip-start', 'clip-play', 'clip-sound']) {
+    assert.match(hero, new RegExp(`<button type="button" class="${control}[^"]*" aria-label="[^"]+"[^>]* hidden>`), control)
+  }
+  for (const file of [`hero-voice-${lang}.mp4`, `hero-voice-${lang}.webp`]) {
+    assert.ok(existsSync(new URL(`../site/public/media/${file}`, import.meta.url)), file)
+  }
+  assert.ok(statSync(new URL(`../site/public/media/hero-voice-${lang}.mp4`, import.meta.url)).size < 12 * 1024 * 1024, 'hero clip under 12 MB')
+  const addonEntry = hero.match(/<a class="addon-link" href="([^"]+)">.*?<\/svg>(.*?)<\/a>/s)
+  assert.deepEqual(addonEntry?.slice(1), [guidePath + '#addon', lang === 'en' ? 'Download the addon' : '下载插件'], lang)
+  assert.ok(home.includes(`<a class="hide" href="${guidePath}#addon">${lang === 'en' ? 'Get the addon' : '下载插件'}</a>`), lang)
   const journey = home.match(/<ol class="wrap journey">([\s\S]*?)<\/ol>/)[1]
   assert.deepEqual([...journey.matchAll(/<a href="([^"]+)"/g)].map(m => m[1]),
     [guidePath + '#install', '#connect', guidePath + '#guide-ask'])
@@ -331,6 +338,11 @@ async function checkSetupInChrome() {
         if (/^\/guide\/(download|mac1|chatgpt)-(en|zh)\.webp$/.test(url.pathname)) {
           return route.fulfill({contentType: 'image/webp', body: await readFile(new URL('../site/public' + url.pathname, import.meta.url))})
         }
+        if (/^\/media\/hero-voice-(en|zh)\.(mp4|webp)$/.test(url.pathname)) {
+          const files = {fetch: async request => new Response(await readFile(new URL('../site/public' + new URL(request.url).pathname, import.meta.url)))}
+          const response = await handle(new Request(url, {headers: route.request().headers()}), {files})
+          return route.fulfill({status: response.status, headers: Object.fromEntries(response.headers), body: Buffer.from(await response.arrayBuffer())})
+        }
         if (url.pathname === '/download/windows') {
           return route.fulfill({body: 'synthetic installer fixture', headers: {
             'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment; filename="ForeverLinkSetup.exe"',
@@ -394,11 +406,36 @@ async function checkSetupInChrome() {
         assert.ok(await homepage.locator('.hero h1 > *').evaluateAll(phrases => phrases.length === 2 &&
           phrases.every(phrase => phrase.getClientRects().length === 1 && phrase.getBoundingClientRect().right <= innerWidth)), path)
         assert.equal(await homepage.locator('.journey a').count(), 3)
-        const sizes = await homepage.locator('.transcript dd, .reply strong, .scene-ask .question, .scene-ask .linked')
+        const sizes = await homepage.locator('.scene-ask .question, .scene-ask .linked')
           .evaluateAll(nodes => nodes.map(node => parseFloat(getComputedStyle(node).fontSize)))
-        assert.equal(sizes.length, 6)
-        assert.ok(sizes.slice(0, 4).every(size => size >= (width === 375 ? 16 : 18)), 'Voice transcript text')
-        assert.ok(sizes[4] >= 16 && sizes[5] >= 12, 'Question and connection chip')
+        assert.equal(sizes.length, 2)
+        assert.ok(sizes[0] >= 16 && sizes[1] >= 12, 'Question and connection chip')
+        // The hero clip holds a 3:4 box from first paint. Reduced motion (or no JavaScript) keeps the controls honest.
+        const clip = homepage.locator('.hero-video')
+        const box = await clip.boundingBox()
+        assert.ok(Math.abs(box.width * 4 / 3 - box.height) < 2 && box.width >= (width === 375 ? 280 : 380), `hero clip ${path} ${width}`)
+        assert.ok(box.x >= 0 && box.x + box.width <= width, path)
+        assert.ok(await clip.locator('video').evaluate(video => video.muted && video.loop && video.playsInline), path)
+        if (javaScriptEnabled) {
+          const [play, sound, start] = ['.clip-play', '.clip-sound', '.clip-start'].map(name => clip.locator(name))
+          assert.ok(await play.isVisible() && await sound.isVisible(), path)
+          // The clip's own title is at the top: the controls sit in its bottom-right corner, 44 px targets.
+          for (const control of [play, sound]) {
+            const button = await control.boundingBox()
+            assert.ok(button.width >= 44 && button.height >= 44, path)
+            assert.ok(box.y + box.height - (button.y + button.height) <= 16 && box.x + box.width - (button.x + button.width) <= 70, `${path} ${width} clip controls`)
+          }
+          await clip.locator('video').evaluate(video => video.paused && new Promise(resolve => video.addEventListener('playing', resolve, {once: true})))
+          assert.equal(await sound.getAttribute('aria-label'), path === '/' ? 'Turn sound on' : '打开声音')
+          await sound.click()
+          assert.equal(await clip.locator('video').evaluate(video => video.muted), false, path)
+          assert.equal(await sound.getAttribute('aria-label'), path === '/' ? 'Turn sound off' : '关闭声音')
+          await sound.click()
+          assert.ok(await clip.locator('video').evaluate(video => video.muted), path)
+          await start.waitFor({state: 'hidden', timeout: 5000})
+        } else {
+          assert.equal(await clip.locator('button:visible').count(), 0, path)
+        }
         if (width === 375) {
           // Scale the original setup labels (26 px for download/Terminal and 22 px for Connect) with the crop.
           const labels = await homepage.locator('.journey .scene img').evaluateAll(images => Promise.all(images.map(async (img, i) => {
@@ -462,6 +499,23 @@ async function checkSetupInChrome() {
       }
       await homepage.context().close()
     }
+    // Reduced motion: the poster stays up with a play button until the player asks for motion.
+    for (const path of ['/', '/zh']) {
+      const still = await sitePage({viewport: {width: 375, height: 820}, isMobile: true, reducedMotion: 'reduce'})
+      await still.goto(origin + path)
+      const clip = still.locator('.hero-video')
+      const video = clip.locator('video')
+      assert.ok(await video.evaluate(video => video.paused && !video.autoplay && video.currentTime === 0), path)
+      assert.ok(await clip.locator('.clip-start').isVisible(), path)
+      await clip.locator('.clip-start').click()
+      await video.evaluate(video => video.paused && new Promise(resolve => video.addEventListener('playing', resolve, {once: true})))
+      // Media events arrive as tasks after the state flips, so wait for the controls to follow.
+      await clip.locator('.clip-start').waitFor({state: 'hidden', timeout: 5000})
+      await clip.locator('.clip-play').click()
+      assert.ok(await video.evaluate(video => video.paused), path)
+      await clip.locator('.clip-start').waitFor({state: 'visible', timeout: 5000})
+      await still.context().close()
+    }
     for (const viewportWidth of [375, 1440]) {
       const rendered = await sitePage({viewport: {width: viewportWidth, height: 820}, isMobile: viewportWidth === 375})
       await rendered.addInitScript(() => {
@@ -512,6 +566,12 @@ async function checkSetupInChrome() {
             const availableHeight = address.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom)
             return availableHeight <= parseFloat(style.lineHeight) + 1 && address.scrollWidth <= address.clientWidth
           })), path)
+        if (path === '/guide' || path === '/zh/guide') {
+          // The addon steps keep the page's side padding on phones.
+          const insets = await rendered.locator('#addon .block-title, #addon .block-line, #addon .addon-head h2').evaluateAll(nodes =>
+            nodes.map(node => [node.getBoundingClientRect().left, innerWidth - node.getBoundingClientRect().right]))
+          assert.ok(insets.length >= 11 && insets.every(([left, right]) => left >= 16 && right >= 16), `${path} addon side padding`)
+        }
         if (path === '/' || path === '/zh') {
           const video = await rendered.locator('#voice video').boundingBox()
           assert.ok(Math.abs(video.width * 4 / 3 - video.height) < 1, path)
@@ -646,13 +706,21 @@ for (const {html, lang, tag, home, path, other, apps, headings, disclaimer} of p
   const homeHtml = home === '/' ? en : zh
   assert.ok(homeHtml.includes(`<a class="nav-guide" href="${path}"`), 'home desktop nav links to the picture guide')
   const images = html.match(/<img src="\/guide\/[^>]*>/g) ?? []
-  const imageIds = ['install', 'mac1', ...apps, 'ask', 'consent']
-  assert.equal(images.length, imageIds.length, path)
+  // The addon flow reuses the client download and ChatGPT pictures, plus one logo per addon site.
+  const imageIds = ['install', 'mac1', ...apps, 'ask', 'consent', 'download', 'chatgpt']
+  const addonLogos = ['curseforge', 'wago', 'wowinterface']
+  assert.equal(images.length, imageIds.length + addonLogos.length, path)
+  for (const id of addonLogos) {
+    const src = `/guide/addon-${id}.webp`
+    assert.ok(images.some(image => image.includes(`src="${src}" width="36" height="36" alt="" loading="lazy"`)), src)
+    assert.ok(existsSync(new URL(`../site/public${src}`, import.meta.url)), src)
+  }
   for (const id of imageIds) {
     const src = `/guide/${id}-${lang}.webp`
     const img = images.find(image => image.includes(`src="${src}"`))
     assert.ok(img, src)
-    assert.match(img, /width="1024" height="512".*alt="[^"]+"/, src)
+    // The addon flow's download picture repeats its "Install steps" link, so it is decorative.
+    assert.match(img, id === 'download' ? /width="1024" height="512" alt="" / : /width="1024" height="512".*alt="[^"]+"/, src)
     assert.equal(img.includes('loading="lazy"'), id !== 'install', src)
     assert.ok(existsSync(new URL(`../site/public${src}`, import.meta.url)), src)
   }
@@ -666,6 +734,22 @@ for (const {html, lang, tag, home, path, other, apps, headings, disclaimer} of p
   assert.ok(html.includes('<a href="/download/plugin">'), 'AI plugin download')
   assert.match(html, /<details class="more-line"><summary>(?:Stuck\?|卡住了？)<\/summary>/, path)
   assert.ok(html.includes('<code>/flk guide</code>'), 'reopen the in-game guide')
+  // The addon flow: download (client or addon sites with the Forever version), enable, client, connect, voice.
+  const addon = html.match(/<section class="guide-step addon-flow" id="addon">([\s\S]*?)<\/section>/)?.[1]
+  assert.ok(addon && html.indexOf('id="addon"') > html.indexOf('id="guide-ask"') && html.indexOf('id="addon"') < html.indexOf('id="guide-trouble"'), path)
+  assert.ok(html.match(/<div class="guide-intro">[\s\S]*?<\/div>/)[0].includes('href="#addon"'), path)
+  for (const href of ['https://www.curseforge.com/wow/addons/foreverlink', 'https://addons.wago.io/addons/foreverlink',
+    'https://www.wowinterface.com/downloads/info27374-ForeverLink.html', 'https://github.com/hubeiqiao/foreverlink/releases/latest',
+    `${home === '/' ? '' : '/zh'}${windowsStart}`, `${home === '/' ? '' : '/zh'}${macStart}`, '#install', '#app-chatgpt', home]) {
+    assert.ok(addon.includes(`href="${href}"`), href)
+  }
+  for (const text of ['<strong>Forever</strong>', '<code>/reload</code>', '<code>/flk</code>', '<code>/flk settings</code>',
+    'Esc →', 'ForeverLink.toc', 'World of Warcraft\\_forever_\\Interface\\AddOns\\ForeverLink\\', '/Applications/World of Warcraft/_forever_/Interface/AddOns/ForeverLink/',
+    lang === 'en' ? 'WoW Forever only' : '目前只支持《魔兽世界：无限》']) {
+    assert.ok(addon.includes(text), text)
+  }
+  assert.equal((addon.match(/<h3 class="block-title">/g) ?? []).length, 5, path)
+  assert.doesNotMatch(addon, /<ol\b|Step \d|第 ?\d ?步/, path)
   assert.ok(html.match(/<footer>[\s\S]*<\/footer>/)?.[0].includes(disclaimer), path)
 }
 

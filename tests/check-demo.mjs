@@ -58,11 +58,14 @@ try {
   assert.ok(client.getServerCapabilities().resources)
   assert.doesNotMatch(client.getInstructions(), /start\b[^.]*character[^.]*sources/i)
   const {tools} = await client.listTools()
-  assert.deepEqual(tools.map(t => t.name), ['character', 'journal', 'equipment', 'economy', 'activity', 'readiness', 'combat', 'professions'])
+  for (const key of [tool => tool._meta?.ui?.resourceUri, tool => tool._meta?.['openai/outputTemplate']]) {
+    assert.deepEqual(tools.filter(key).map(tool => tool.name), ['character_card'], 'only the card tool may mount a widget')
+  }
+  assert.deepEqual(tools.map(t => t.name), ['character', 'journal', 'equipment', 'economy', 'activity', 'readiness', 'combat', 'professions', 'character_card'])
   const views = [
     'sources overview detail status talents pvp armory', 'quests chain attunements standing reputation next news',
     'upgrades value', 'wealth income price history listings flips craft', 'farm dungeon', 'raid loadout',
-    'encounters group', 'recipes',
+    'encounters group', 'recipes', 'overview raid',
   ]
   assert.deepEqual(tools.map(t => t.inputSchema.properties.view.enum), views.map(v => v.split(' ')))
   for (const tool of tools) {
@@ -74,13 +77,16 @@ try {
   }
   const {resources} = await client.listResources()
   for (const [name, route] of [
-    ['character', /overview:.*card.*detail:.*stats.*crit/i], ['journal', /standing:.*current.*reputation:.*farm/i],
+    ['character', /overview:.*summary.*detail:.*stats.*crit/i], ['journal', /standing:.*current.*reputation:.*farm/i],
     ['economy', /wealth:.*gold.*history:.*current.*craft:.*cost/i], ['readiness', /raid:.*hit/i],
+    ['character_card', /overview:.*card.*raid:.*checklist/i],
   ]) assert.match(tools.find(t => t.name === name).inputSchema.properties.view.description, route)
   const character = tools.find(t => t.name === 'character')
+  assert.match(character.description, /character_card with view overview/)
+  const renderer = tools.find(t => t.name === 'character_card')
   for (const [uri, mimeType] of [
-    [character._meta['openai/outputTemplate'], 'text/html+skybridge'],
-    [character._meta.ui.resourceUri, 'text/html;profile=mcp-app'],
+    [renderer._meta['openai/outputTemplate'], 'text/html+skybridge'],
+    [renderer._meta.ui.resourceUri, 'text/html;profile=mcp-app'],
   ]) {
     assert.equal(resources.find(row => row.uri === uri).mimeType, mimeType)
     const {contents: [widget]} = await client.readResource({uri})
@@ -89,20 +95,23 @@ try {
     assert.match(widget.text, /window\.openai\?\.toolOutput/)
     assert.doesNotMatch(widget.text, /\brealm\b/i)
   }
-  const readiness = tools.find(t => t.name === 'readiness')
-  assert.equal(readiness._meta['openai/outputTemplate'], undefined)
-  assert.equal(readiness._meta.ui?.resourceUri, undefined)
   await assert.rejects(client.readResource({uri: 'ui://foreverlink/missing.html'}), /Unknown resource/)
+  for (const args of [{}, {view: 'detail'}, {view: 'armory'}, {view: 'overview', section: 'bank'},
+    {view: 'raid', armory: 'other-character'}]) {
+    await assert.rejects(client.callTool({name: 'character_card', arguments: args}), /Unknown tool or view/)
+  }
   const samples = {}
   for (const tool of tools) for (const view of tool.inputSchema.properties.view.enum) {
     const args = {view, ...(view === 'raid' ? {instance: 'Onyxia'} : {}), ...(view === 'chain' ? {quest: '5121'} : {}),
       ...(['price', 'history'].includes(view) ? {item: '16000'} : {})}
     const result = await client.callTool({name: tool.name, arguments: args})
-    assert.equal(result.structuredContent.demo, true, tool.name + '/' + view)
+    const route = tool.name + '/' + view
+    assert.equal(result.structuredContent.demo, true, route)
+    assert.equal(Object.hasOwn(result.structuredContent, 'card'), tool.name === 'character_card', route)
     assert.equal(JSON.parse(result.content[0].text).demo, true)
     assert.doesNotMatch(result.content[0].text, /"realm"\s*:/i)
     assert.doesNotMatch(JSON.stringify(result.structuredContent), /"realm"\s*:/i)
-    samples[view] = result.structuredContent
+    samples[tool.name === 'character_card' ? `card_${view}` : view] = result.structuredContent
   }
   assert.ok(Buffer.byteLength(JSON.stringify(samples.sources)) < 8 * 1024, 'sources structured result budget')
   const {src, as_of, why, ...availableViews} = samples.sources.tools
@@ -114,7 +123,7 @@ try {
   const upgradeFacts = ({gain, itemLevel, owned, location}) => [gain, itemLevel, owned, location]
   assert.deepEqual(upgradeFacts(ward(targeted)), [59, 60, true, 'bank'])
   assert.deepEqual(upgradeFacts(ward(samples.upgrades)), upgradeFacts(ward(targeted)))
-  const {card} = samples.overview
+  const {card} = samples.card_overview
   assert.deepEqual([card.name, card.level, card.race, card.class, card.copper, card.itemLevel],
     ['Demohunter', 60, 'NightElf', 'HUNTER', 1843725, 57.6])
   assert.equal(card.equipment.length, 6)
@@ -123,7 +132,11 @@ try {
   assert.equal(samples.raid.ammo.count, 860)
   assert.equal(samples.raid.pet.happiness, 3)
   assert.equal(samples.raid.resistances.fire, 0)
-  assert.ok(samples.raid.card.raid.checklist.some(row => row.status === 'missing_fire_resistance'))
+  assert.ok(samples.card_raid.card.raid.checklist.some(row => row.status === 'missing_fire_resistance'))
+  for (const view of ['overview', 'raid']) {
+    const {card, ...data} = samples[`card_${view}`]
+    assert.deepEqual(data, samples[view], view)
+  }
   assert.match(samples.raid.resistance_note, /Fix before raid/)
   const plan = samples.raid.resistance_plan
   assert.deepEqual(plan.owned_swaps.map(row => [row.item, row.location, row.fire_resistance]),
@@ -131,8 +144,9 @@ try {
   assert.equal(plan.additional_enchant.fire_resistance, 15)
   assert.equal(plan.owned_item_gain, 26)
   assert.equal(plan.reachable_unbuffed, 41)
-  for (const location of ['bags', 'bank']) {
+  for (const location of ['bags', 'bank', 'mail']) {
     const result = await client.callTool({name: 'character', arguments: {view: 'detail', section: location}})
+    assert.equal(result.structuredContent.card, undefined, location)
     const items = result.structuredContent[location].items
     for (const swap of plan.owned_swaps.filter(row => row.location === location)) {
       assert.ok(items.some(item => item.id === swap.item && item.count > 0 && item.name === swap.name))
@@ -162,8 +176,8 @@ try {
 
 // Even if a stored record has a name, overview and raid do not expand normal identity disclosure.
 const auth = {Authorization: 'Bearer ' + fixtureReadKey}
-for (const [name, view] of [['character', 'overview'], ['readiness', 'raid']]) {
-  const normalReply = await post(normal, privateEnv, mcp('tools/call', {name, arguments: {view}}), '/mcp', auth)
+for (const view of ['overview', 'raid']) {
+  const normalReply = await post(normal, privateEnv, mcp('tools/call', {name: 'character_card', arguments: {view}}), '/mcp', auth)
   const {result} = await normalReply.json()
   assert.equal(result.structuredContent.demo, undefined)
   assert.equal(result.structuredContent.card.name, null)

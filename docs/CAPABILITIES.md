@@ -63,7 +63,8 @@ This reference covers ForeverLink addon 0.4.10. The original channel notes date 
 - `live`: companion heartbeat < 150 s, game process running, last addon record < 330 s.
 - `game_closed`: the companion's latest heartbeat says the game is not running; data is from the last session. Cloud uploads stop after the game closes, so this status stays at any heartbeat age.
 - `addon_silent`: game running, no addon record for > 330 s (character select, addon disabled, or the log channel not reaching disk).
-- `companion_offline`: no companion heartbeat for > 150 s while the game was last seen running or not known (Mac asleep, offline, or companion stopped).
+- `capture_stale`: the last companion heartbeat is > 150 s old and the game was not known to be closed. The tool uses the last capture, reports its age, and leaves the current connection state unknown.
+- `companion_offline`: there is a live document without a valid companion heartbeat timestamp.
 - `no_live_data`: no live capture yet.
 
 ## Character context

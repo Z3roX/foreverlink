@@ -47,7 +47,12 @@ assert(watcher.events.PLAYER_ENTERING_WORLD, "guide does not watch login")
 local api = arg[4]
 if api then
   local panel, opens, registrations = nil, 0, 0
-  local settingsFrame = { Hide = function(self) self.hidden = true end }
+  local settingsFrame = { Hide = function() error("addon code must not hide the settings frame directly") end }
+  if api == "modern" then
+    settingsFrame.Close = function(self, skip) assert(skip == true); self.hidden = true end
+  else
+    function HideUIPanel(f) f.hidden = true end
+  end
   local function metadata(name, key)
     assert(name == "ForeverLink" and key == "Version")
     return "9.8-test"
@@ -92,6 +97,12 @@ if api then
   SlashCmdList.FOREVERLINK("settings")
   SlashCmdList.FOREVERLINK("options")
   assert(opens == ({ modern = 2, legacy = 4, none = 0 })[api])
+  function InCombatLockdown() return true end
+  local before = #printed
+  SlashCmdList.FOREVERLINK("settings")
+  assert(opens == ({ modern = 2, legacy = 4, none = 0 })[api], "settings must not open in combat")
+  if api ~= "none" then assert(#printed == before + 1, "combat refusal should explain itself") end
+  InCombatLockdown = nil
   SlashCmdList.FOREVERLINK("")
   assert(printed[#printed - 2]:find("/flk guide | settings", 1, true))
   if api == "none" then return end

@@ -17,7 +17,13 @@ const feedback = {
   zh: `有问题欢迎反馈：在 ${issueLink} 提 issue，或在 <a href="${xProfile}">X 上找 @hubeiqiao</a>。`,
 }
 const CF = 'https://www.curseforge.com/wow/addons/'
-const ADDON = {curseforge: CF + 'foreverlink'}
+// Addon sites: each logo is that site's own mark, stored in site/public/guide (never hotlinked).
+const ADDON = {
+  curseforge: CF + 'foreverlink',
+  wago: 'https://addons.wago.io/addons/foreverlink',
+  wowinterface: 'https://www.wowinterface.com/downloads/info27374-ForeverLink.html',
+}
+const addonSites = [['curseforge', 'CurseForge'], ['wago', 'Wago'], ['wowinterface', 'WoWInterface']]
 export const APPS = {
   chatgpt: 'https://chatgpt.com/plugins',
   claude: `https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=ForeverLink&connectorUrl=${encodeURIComponent(MCP_URL)}`,
@@ -89,7 +95,7 @@ const setupScript = `
 // Following the voice setup link must also select ChatGPT in the assistant picker.
 const chatgpt = document.getElementById('app-chatgpt')
 if (location.hash === '#app-chatgpt') chatgpt.checked = true
-document.querySelector('.voice-steps a').addEventListener('click', () => { chatgpt.checked = true })
+for (const link of document.querySelectorAll('a[href="#app-chatgpt"]')) link.addEventListener('click', () => { chatgpt.checked = true })
 
 const platform = navigator.userAgentData?.platform || navigator.platform
 const mobile = navigator.userAgentData?.mobile || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
@@ -97,7 +103,37 @@ const os = mobile ? null : /^win/i.test(platform) ? 'windows'
   : /^mac/i.test(platform) && navigator.maxTouchPoints < 2 ? 'mac' : null
 `
 
-const platformScript = setupScript + `
+// The hero clip plays muted and looped. Reduced motion keeps the poster until the player presses play.
+const heroScript = `
+const clip = document.querySelector('.hero-video')
+const video = clip.querySelector('video')
+const [start, play, sound] = ['start', 'play', 'sound'].map(name => clip.querySelector('.clip-' + name))
+function syncClip() {
+  start.hidden = !video.paused
+  play.setAttribute('aria-label', video.paused ? play.dataset.play : play.dataset.pause)
+  play.classList.toggle('paused', video.paused)
+  sound.setAttribute('aria-label', video.muted ? sound.dataset.on : sound.dataset.off)
+  sound.classList.toggle('muted', video.muted)
+}
+for (const event of ['play', 'pause', 'volumechange']) video.addEventListener(event, syncClip)
+start.addEventListener('click', () => video.play())
+play.addEventListener('click', () => video.paused ? video.play() : video.pause())
+sound.addEventListener('click', () => {
+  video.muted = !video.muted
+  syncClip()
+  if (!video.muted && video.paused) video.play()
+})
+if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  video.autoplay = false
+  video.pause()
+  syncClip()
+} else {
+  video.play().catch(syncClip)
+}
+play.hidden = sound.hidden = false
+`
+
+const platformScript = setupScript + heroScript + `
 const actions = document.querySelector('.hero-actions')
 const primary = actions.querySelector('.download-primary')
 const alternatives = [...actions.querySelectorAll('[data-download-os]')]
@@ -125,6 +161,7 @@ window.addEventListener('hashchange', openHosting)
 
 const guidePlatformScript = setupScript + `
 if (os === 'mac' && !new URLSearchParams(location.search).has('os')) document.getElementById('os-mac').checked = true
+if (os === 'mac') for (const install of document.querySelectorAll('.scene-download img[data-mac]')) install.src = install.dataset.mac
 `
 
 export function scriptsFor(path) {
@@ -142,7 +179,7 @@ const en = {
   lang: 'en', path: '/', other: {path: '/zh', label: '中文', lang: 'zh-CN'},
   title: 'ForeverLink: ask your AI assistant about your WoW Forever character',
   description: 'Ask ChatGPT, Claude, Gemini or Grok to plan gold-making, review boss fights and prepare for raids using your own WoW Forever character data. Read-only, near-live and free.',
-  nav: [['/guide', 'Guide'], ['#hosting', 'Self-host'], ['#faq', 'FAQ']],
+  nav: [['/guide#addon', 'Get the addon'], ['/guide', 'Guide'], ['#hosting', 'Self-host'], ['#faq', 'FAQ']],
   navCta: 'Connect',
   guideLink: ['/guide', 'Follow the picture guide'],
   h1: '<span>Ask ChatGPT about</span> <em>your character</em>',
@@ -172,14 +209,15 @@ const en = {
     ['trade_engraving', 'Professions', guideCopy.en.craft],
     ['inv_misc_coin_02', 'Auctions', 'Should I relist or undercut any of my auctions?'],
   ],
+  clip: {
+    label: 'Asking ChatGPT Voice about my character while playing WoW Forever',
+    play: 'Play video', pause: 'Pause video', on: 'Turn sound on', off: 'Turn sound off',
+  },
+  addonLink: 'Download the addon',
   voice: {
-    name: 'ChatGPT Voice',
-    question: 'When can I get my 18-slot bag?',
-    reply: "You're very close. You're Friendly with Barkskin Burrow at <strong>4,305 / 6,000</strong> with 69 beads. After your last two quests you only need <strong>120 more reputation</strong>.",
-    watch: 'Watch the voice chat',
     title: '<span>Play with</span> <em>ChatGPT Voice</em>',
-    line: 'ChatGPT Voice checks your current reputation and beads, then says you’re about five minutes from that 18-slot bag.',
-    label: 'Asking ChatGPT Voice when I can get my 18-slot bag',
+    line: 'Mid-flight, ChatGPT Voice checks your real gold and works out how many hours of Maraudon still stand between you and the epic mount.',
+    label: 'Asking ChatGPT Voice while playing WoW Forever: will I get my epic mount today?',
   },
   connectTitle: 'Choose <em>your app</em>',
   armory: ['No install? Use the Armory', [
@@ -210,7 +248,7 @@ const en = {
   faqTitle: 'Questions',
   faq: [
     ['What is ForeverLink?', 'ForeverLink is a free, open-source MCP server that lets ChatGPT, Claude, Gemini, Grok and other AI assistants read your own WoW Forever character’s gear, bags, gold, quests, professions, auctions and raid readiness. It is read-only.'],
-    ['Is it safe? Can it do anything in game?', 'It only reads. All 8 tools are read-only: ForeverLink never reads game memory, presses keys, trades or posts auctions. Addons can’t reach the internet, so a small open-source helper passes on the log and SavedVariables files the game writes, like WeakAuras Companion or the Warcraft Logs uploader. Other players are kept only for your own group’s boss fights, for 14 days, never public. Every release publishes SHA-256 checksums and GitHub build provenance, and Windows warns about it only because the file is not paid-signed. <a href="https://github.com/hubeiqiao/foreverlink/blob/main/docs/WINDOWS.md">Windows details</a> · <a href="https://github.com/hubeiqiao/foreverlink/blob/main/docs/MACOS.md">Mac details</a>, including how to verify and uninstall.'],
+    ['Is it safe? Can it do anything in game?', 'It only reads. All 9 tools are read-only: ForeverLink never reads game memory, presses keys, trades or posts auctions. Addons can’t reach the internet, so a small open-source helper passes on the log and SavedVariables files the game writes, like WeakAuras Companion or the Warcraft Logs uploader. Other players are kept only for your own group’s boss fights, for 14 days, never public. Every release publishes SHA-256 checksums and GitHub build provenance, and Windows warns about it only because the file is not paid-signed. <a href="https://github.com/hubeiqiao/foreverlink/blob/main/docs/WINDOWS.md">Windows details</a> · <a href="https://github.com/hubeiqiao/foreverlink/blob/main/docs/MACOS.md">Mac details</a>, including how to verify and uninstall.'],
     ['Where is my data stored?', `Only your latest snapshot is kept, on ForeverLink Cloud on Cloudflare, and deleted 90 days after your last upload. You can also self-host or run everything on your computer. <a href="${CLOUD}/privacy">Privacy policy</a>.`],
     ['Does it cost anything?', 'No. ForeverLink Cloud is free and the code is MIT licensed.'],
     ['Is ForeverLink official?', 'No. It is an unofficial fan project by Just Joe Technologies Inc., not affiliated with or endorsed by Blizzard Entertainment.'],
@@ -221,7 +259,7 @@ const zh = {
   lang: 'zh-CN', path: '/zh', other: {path: '/', label: 'EN', lang: 'en'},
   title: 'ForeverLink：让 AI 助手读懂你的《魔兽世界：无限》角色',
   description: '让豆包、Kimi 工作、ChatGPT 或 Claude 根据你的《魔兽世界：无限》角色数据，规划赚金币、复盘首领战、准备团本。只读，近实时，免费。',
-  nav: [['/zh/guide', '教程'], ['#hosting', '自部署'], ['#faq', '问答']],
+  nav: [['/zh/guide#addon', '下载插件'], ['/zh/guide', '教程'], ['#hosting', '自部署'], ['#faq', '问答']],
   navCta: '连接',
   guideLink: ['/zh/guide', '查看图文教程'],
   h1: '<span>边玩边问</span> <em>ChatGPT</em>',
@@ -251,14 +289,15 @@ const zh = {
     ['trade_engraving', '专业技能', guideCopy.zh.craft],
     ['inv_misc_coin_02', '拍卖行', '我挂的拍卖要不要压价或重新上架？'],
   ],
+  clip: {
+    label: '边玩《魔兽世界：无限》边用 ChatGPT 语音问自己的角色',
+    play: '播放视频', pause: '暂停视频', on: '打开声音', off: '关闭声音',
+  },
+  addonLink: '下载插件',
   voice: {
-    name: 'ChatGPT 语音',
-    question: '那我现在的命中是够的吗？',
-    reply: '够了。算上装备和修正，你总共有 <strong>10.8%</strong> 命中。猎人打 63 级团本 Boss 只要 <strong>8%</strong> 就够了。',
-    watch: '看语音实录',
     title: '<span>用语音问</span> <em>ChatGPT</em>',
-    line: 'ChatGPT 会查看你角色的实时属性，用语音告诉你 10.8% 的命中够不够。',
-    label: '用 ChatGPT 语音问命中、修理机器人和玛拉顿刷金路线',
+    line: '边飞边问，ChatGPT 看你的真实金币，算出今天还差多少、刷几个小时能拿到千金马。',
+    label: '玩《魔兽世界：无限》时用 ChatGPT 语音问：今天能拿到千金马吗？',
   },
   connectTitle: '选择你用的 <em>AI 应用</em>',
   armory: ['暂时不想装？用英雄榜', [
@@ -308,7 +347,7 @@ const zh = {
   faqTitle: '常见问题',
   faq: [
     ['ForeverLink 是什么？', 'ForeverLink 是一个免费、开源的 MCP 服务器，让豆包、Kimi 工作、ChatGPT、Claude 等 AI 助手读取你自己的《魔兽世界：无限》角色：装备、背包、金币、任务、专业技能、拍卖行和团本准备。它是只读的。'],
-    ['安全吗？会在游戏里做操作吗？', '只读。8 个工具全部只读：ForeverLink 不读游戏内存，不模拟按键，不交易，不上架拍卖。游戏插件不能联网，所以由开源的 ForeverLink 客户端转交游戏自己写到硬盘的日志和 SavedVariables 文件，和 WeakAuras Companion、Warcraft Logs 上传器一样。其他玩家只保留你自己队伍在首领战中的记录，存 14 天，从不公开。每个版本都公布 SHA-256 校验值和 GitHub 构建来源证明；Windows 弹出提示只是因为没有买付费签名。<a href="https://github.com/hubeiqiao/foreverlink/blob/main/docs/WINDOWS.md">Windows 说明</a> · <a href="https://github.com/hubeiqiao/foreverlink/blob/main/docs/MACOS.md">Mac 说明</a>，包括怎么校验和卸载。'],
+    ['安全吗？会在游戏里做操作吗？', '只读。9 个工具全部只读：ForeverLink 不读游戏内存，不模拟按键，不交易，不上架拍卖。游戏插件不能联网，所以由开源的 ForeverLink 客户端转交游戏自己写到硬盘的日志和 SavedVariables 文件，和 WeakAuras Companion、Warcraft Logs 上传器一样。其他玩家只保留你自己队伍在首领战中的记录，存 14 天，从不公开。每个版本都公布 SHA-256 校验值和 GitHub 构建来源证明；Windows 弹出提示只是因为没有买付费签名。<a href="https://github.com/hubeiqiao/foreverlink/blob/main/docs/WINDOWS.md">Windows 说明</a> · <a href="https://github.com/hubeiqiao/foreverlink/blob/main/docs/MACOS.md">Mac 说明</a>，包括怎么校验和卸载。'],
     ['数据存在哪里？', '只保留最新一份角色快照，存在 Cloudflare 上的 ForeverLink Cloud，最后一次上传 90 天后删除。你也可以部署到自己的 Cloudflare 账号，或者完全在本机运行。<a href="/zh/privacy">隐私政策</a>。'],
     ['要花钱吗？', '不用。ForeverLink Cloud 免费，代码采用 MIT 许可证开源。'],
     ['ForeverLink 是官方的吗？', '不是。它是 Just Joe Technologies Inc. 的非官方玩家项目，与暴雪娱乐无关，也未获其认可。'],
@@ -331,7 +370,7 @@ const ld = t => {
   return JSON.stringify({'@context': 'https://schema.org', '@graph': graph}).replaceAll('<', '\\u003c')
 }
 
-export function page(t, body, {path, alternates = true, refreshDownload = false} = {}) {
+export function page(t, body, {path, alternates = true, refreshDownload = false, preloadImage} = {}) {
   const enPath = t.lang === 'en' ? path : t.other.path
   const zhPath = t.lang === 'en' ? t.other.path : path
   return `<!doctype html>
@@ -349,7 +388,7 @@ ${alternates ? `<link rel="alternate" hreflang="en" href="${SITE}${enPath}">
 ` : ''}<link rel="icon" href="${CLOUD}/favicon.png" type="image/png">
 <link rel="apple-touch-icon" href="${CLOUD}/apple-touch-icon.png">
 <link rel="preload" href="/fonts/cinzel.woff2" as="font" type="font/woff2" crossorigin>
-<meta property="og:type" content="website">
+${preloadImage ? `<link rel="preload" href="${preloadImage}" as="image" type="image/webp" fetchpriority="high">\n` : ''}<meta property="og:type" content="website">
 <meta property="og:title" content="${t.title}">
 <meta property="og:description" content="${t.description}">
 <meta property="og:url" content="${SITE}${path}">
@@ -407,7 +446,9 @@ const macGlyph = svgLogo('M17.05 12.3c.03-2.07 1.69-3.08 1.77-3.13-.97-1.42-2.47
 const lineGlyph = path => `<svg class="logo-svg" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`
 const guideGlyph = lineGlyph('M12 6v14m0-14C9 4 6 3.5 3 5v14c3-1.5 6-1 9 1m0-14c3-2 6-2.5 9-1v14c-3-1.5-6-1-9 1')
 
-function heroActions(download, guide, lang) {
+const addonGlyph = lineGlyph('M12 3v12m0 0-4.5-4.5M12 15l4.5-4.5M4 17v2.5A1.5 1.5 0 0 0 5.5 21h13a1.5 1.5 0 0 0 1.5-1.5V17')
+
+function heroActions(download, guide, lang, addonLink) {
   const prefix = lang === 'zh' ? '/zh' : ''
   return `<div class="hero-actions">
     <a class="btn gold download-primary" href="${guide}">${guideGlyph}<span>${download.guide}</span></a>
@@ -419,6 +460,7 @@ function heroActions(download, guide, lang) {
     </div>
     <template data-os="windows">${windowsGlyph}<span>${download.windows}</span></template>
     <template data-os="mac">${macGlyph}<span>${download.mac}</span></template>
+    <a class="addon-link" href="${guide}#addon">${addonGlyph}${addonLink}</a>
   </div>`
 }
 
@@ -466,18 +508,9 @@ export function home(t, source = 'addon') {
   <div class="promise">
     <h1>${t.h1}</h1>
     <p class="sub">${t.lead}</p>
-    ${heroActions(download, guidePath, lang)}
+    ${heroActions(download, guidePath, lang, t.addonLink)}
   </div>
-  <figure class="encounter">
-    <figcaption>${LOGOS.chatgpt}${voice.name}${lineGlyph('M2 10v4m4-8v12m4-15v18m4-13v8m4-11v14m4-9v4')}</figcaption>
-    <dl class="transcript">
-      <dt class="sr">${lang === 'en' ? 'You' : '我'}</dt>
-      <dd class="question">${voice.question}</dd>
-      <dt class="sr">ChatGPT</dt>
-      <dd class="reply">${voice.reply}</dd>
-    </dl>
-    <a class="watch" href="#voice">${lineGlyph('M7 4v16l12-8z')}${voice.watch}</a>
-  </figure>
+  ${heroClip(t.clip, lang)}
 </div></section>
 
 <ol class="wrap journey">
@@ -494,7 +527,7 @@ export function home(t, source = 'addon') {
       <h2 class="block-title">${voice.title}</h2>
       <p class="block-line">${voice.line}</p>
     </div>
-    <video class="shot" controls playsinline preload="none" poster="/media/voice-${lang}.jpg" src="/media/voice-${lang}.mp4" width="1080" height="1440" aria-label="${voice.label}"></video>
+    <video class="shot" controls playsinline preload="none" poster="/media/hero-voice-${lang}.webp" src="/media/hero-voice-${lang}.mp4" width="720" height="960" aria-label="${voice.label}"></video>
     ${voiceSteps(lang)}
   </div>
 </div></section>
@@ -519,13 +552,39 @@ ${hosting(t, lang)}
   <p class="note">${feedback[lang]}</p>
 </div></section>
 </main>`
-  return page(t, body, {path: t.path})
+  return page(t, body, {path: t.path, preloadImage: `/media/hero-voice-${lang}.webp`})
+}
+
+const clipGlyph = d => `<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="${d}"/></svg>`
+const clipIcons = {
+  play: clipGlyph('M8 5.5v13a1 1 0 0 0 1.5.86l10.6-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5Z'),
+  pause: clipGlyph('M7 5h3.5v14H7zM13.5 5H17v14h-3.5z'),
+}
+// One speaker with sound waves or a cross: the class on the button picks which.
+const soundIcon = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M3 9h3.5L11 5v14l-4.5-4H3z"/><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path class="on" d="M14.5 9a4.5 4.5 0 0 1 0 6M17 6.5a8 8 0 0 1 0 11"/><path class="off" d="m15 9.5 5 5m0-5-5 5"/></g></svg>'
+
+// The voice promo short, captions burned in. Width and height reserve its 3:4 box before the poster loads.
+function heroClip(clip, lang) {
+  return `<figure class="hero-video">
+    <video autoplay muted loop playsinline preload="metadata" poster="/media/hero-voice-${lang}.webp" width="720" height="960" aria-label="${clip.label}"><source src="/media/hero-voice-${lang}.mp4" type="video/mp4"></video>
+    <button type="button" class="clip-start" aria-label="${clip.play}" hidden>${clipIcons.play}</button>
+    <div class="clip-controls">
+      <button type="button" class="clip-play" aria-label="${clip.pause}" data-play="${clip.play}" data-pause="${clip.pause}" hidden>${clipIcons.pause}${clipIcons.play}</button>
+      <button type="button" class="clip-sound muted" aria-label="${clip.on}" data-on="${clip.on}" data-off="${clip.off}" hidden>${soundIcon}</button>
+    </div>
+  </figure>`
 }
 
 function guide(t, otherPath, os) {
   const lang = t.lang === 'en' ? 'en' : 'zh'
   const {title, description} = guideCopy[lang]
-  const body = guideBody(t, {ids: setupIds[lang], mcpUrl: MCP_URL, appHref, logos: LOGOS, feedback: feedback[lang], os})
+  const prefix = lang === 'en' ? '' : '/zh'
+  const addon = {
+    downloads: {windows: prefix + DOWNLOAD_START.windows, mac: prefix + DOWNLOAD_START.mac},
+    glyphs: {windows: windowsGlyph, mac: macGlyph}, labels: t.download, releases: REPO + '/releases/latest',
+    sites: addonSites.map(([id, name]) => ({id, name, href: ADDON[id]})),
+  }
+  const body = guideBody(t, {ids: setupIds[lang], mcpUrl: MCP_URL, appHref, logos: LOGOS, feedback: feedback[lang], os, addon})
   return page({
     lang: t.lang, path: t.path, title, description, footer: t.footer, footerNav: t.footerNav,
     other: {...t.other, path: otherPath}, nav: [], navCta: t.navCta,

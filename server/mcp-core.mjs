@@ -4,7 +4,7 @@ import {characterCard} from './character-card.mjs'
 
 export const serverInfo = {name: 'foreverlink', title: 'ForeverLink', version: '1.0.0'}
 export const instructions = [
-  "For questions about the player's own current character, inventory, progress, prices or crafting costs, fetch the relevant observation before answering unless the conversation already contains sufficiently fresh evidence. Call the most specific tool and view directly. Specify the view explicitly. No preliminary character lookup is required. Use character sources only for connection or freshness diagnostics. Use character overview when the player asks to see their character. Report missing, incomplete or stale observations clearly. Never invent a player-specific value.",
+  "For questions about the player's own current character, inventory, progress, prices or crafting costs, fetch the relevant observation before answering unless the conversation already contains sufficiently fresh evidence. Call the most specific tool and view directly. Specify the view explicitly. No preliminary character lookup is required. Use character sources only for connection or freshness diagnostics. Use character_card with view overview for a character overview, summary or card request. Use character_card with view raid for a raid readiness assessment. Use readiness with view raid for a specific stat such as hit percentage. Report missing, incomplete or stale observations clearly. Never invent a player-specific value.",
   'For enchants, report the effect field and never infer a stat amount from the enchant name. Before passing armory to character, ask the player for the character name and surname (name-surname). Classic addon data is advisory. Use verified Forever availability and linked Blizzard news for advice.',
   'regionReference values are TradeSkillMaster region-wide market values for comparison. Use house-specific evidence for current listings and prefer the player’s own quote. Whenever you cite a TradeSkillMaster number, show "Pricing data from TradeSkillMaster" with a link to https://tradeskillmaster.com. Rank auction house ideas by turnover first and price spread second. profitPerDayCopper is unit profit times salesPerDay, and salesBasis says where the rate comes from (the player’s own sales, units leaving that house’s listings, a TradeSkillMaster region-wide rate, or none). Present anything without sales evidence as a small-batch test.',
   'When listings, mailbox outcomes, posting prices, inventory or auction scans affect the answer, check the relevant view before asking for that data. Use economy listings for own auctions and outcomes, character detail for bags, bank or mailbox stock, and economy history for scans. Ask only for what is missing and name the in-game action that would capture it, such as opening the mailbox, bank or auction house.',
@@ -72,7 +72,7 @@ export function assembleState(snapshot, state, db = null, history = {}) {
   return {snapshot, db, gear: db?.gear, live, owner, ...history}
 }
 
-export function callTool(name, args, input, now = Date.now() / 1000, replacer) {
+export function callTool(name, args, input, now = Date.now() / 1000, {renderCard = false, replacer} = {}) {
   if (args.id && args.id !== input.owner) throw Error('Unknown character')
   const out = executeTool(name, args, input, now)
   if (input.demo) {
@@ -93,6 +93,6 @@ export function callTool(name, args, input, now = Date.now() / 1000, replacer) {
   }
   const paged = pagedTools.has(name) || (name === 'character' && ['bank', 'bags', 'mail'].includes(args.section))
   const offset = paged ? null : Number.isSafeInteger(args.offset) && args.offset >= 0 ? args.offset : 0
-  const card = characterCard(name, out, input, args.lang ?? 'en')
+  const card = renderCard ? characterCard(name, out, input, args.lang ?? 'en') : null
   return buildToolResult(out, evidenceFor(name, out, input, args.id ?? input.owner, args), offset, card, replacer)
 }

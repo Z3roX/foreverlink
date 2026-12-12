@@ -21,6 +21,6 @@ npm run deploy -- --demo
 
 For multiple accounts, supply `--account-id <id>` after `--demo`. The generated config targets `foreverlink-demo`, enables `DEMO_MODE = "1"`, and has no storage bindings, uploads, OAuth routes or scheduled jobs.
 
-Add the printed URL, `https://foreverlink-demo.<subdomain>.workers.dev/mcp`, as a remote MCP connector in ChatGPT or Claude. Select no authentication where the client asks. Try `character` with `view: "overview"` or `readiness` with `view: "raid", instance: "Onyxia"`. ChatGPT clients that support MCP widgets can render the card. Every client receives a text result with the sample marker.
+Add the printed URL, `https://foreverlink-demo.<subdomain>.workers.dev/mcp`, as a remote MCP connector in ChatGPT or Claude. Select no authentication where the client asks. Try `character_card` with `view: "overview"` or with `view: "raid", instance: "Onyxia"`. Clients that support MCP widgets can render the card. Every client receives a text result with the sample marker.
 
 To also serve the demo on your own domain, set `FOREVERLINK_DEMO_DOMAIN` (for example `demo.example.com`, a zone in the same Cloudflare account) before `npm run deploy -- --demo`. Wrangler creates the DNS record and certificate. The public demo runs at `https://demo.wowforeverlink.com/mcp`.

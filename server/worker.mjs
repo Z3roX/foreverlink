@@ -1,6 +1,6 @@
 import {assembleState, callTool, instructions, serverInfo} from './mcp-core.mjs'
 import {loadCatalog, query, resolveTool, tools} from './tool-query.mjs'
-import {cardResources, readCardResource} from './character-card.mjs'
+import {cardResources, cardTool, readCardResource} from './character-card.mjs'
 import {iconResponse, serverIcons} from './icons.mjs'
 import {loadArmory} from './armory.mjs'
 import {projectCatalog, projectLive, projectMarket, projectSnapshot} from './live-schema.mjs'
@@ -127,9 +127,10 @@ export async function dispatchMcp(m, origin, env, demo, format) {
     }
     const name = resolveTool(m.params?.name, args)
     if (!name) return reply({error: {code: -32602, message: 'Unknown tool or view'}})
+    const renderCard = m.params.name === cardTool.name
     try {
-      if (demo) result = callTool(name, args, demo.state, demo.now)
-      else if (env.LIVE) result = await liveStub(env).callTool(name, args)
+      if (demo) result = callTool(name, args, demo.state, demo.now, {renderCard})
+      else if (env.LIVE) result = await liveStub(env).callTool(name, args, {renderCard})
       else {
         const [snapshot, catalog] = await Promise.all([
           env.DATA.get('latest', 'json'),
@@ -138,7 +139,7 @@ export async function dispatchMcp(m, origin, env, demo, format) {
         const armory = await loadArmory(name, args, {
           read: () => env.DATA.get('armory', 'json'), write: value => env.DATA.put('armory', JSON.stringify(value)),
         }, {hasAddon: Boolean(snapshot?.characters?.length)})
-        result = callTool(name, args, {...assembleState(snapshot, null, catalog), armory})
+        result = callTool(name, args, {...assembleState(snapshot, null, catalog), armory}, undefined, {renderCard})
       }
     } catch {
       return reply({error: {code: -32602, message: 'Check snapshot, character and arguments'}})

@@ -129,9 +129,14 @@ export function feedStatus(live, c, now) {
     // heartbeat ages without anything being wrong.
     status = 'game_closed'
     explain = 'The game was closed at the companion\'s last report. Data is from the last play session. The companion reports again when the game starts; if the player is in game now and nothing updates, the ForeverLink helper is not running on that computer.'
-  } else if (hbAge === null || hbAge > HEARTBEAT_OK) {
+  } else if (hbAge === null) {
     status = 'companion_offline'
-    explain = 'The companion stopped reporting. Data is from its last capture. If the player reinstalled ForeverLink or set it up on another computer, tell them to reconnect ForeverLink in this AI app so it reads the new setup.'
+    explain = 'No valid companion heartbeat is available. Data is from the last capture.'
+  } else if (hbAge > HEARTBEAT_OK) {
+    // Cloud captures can age while the companion is healthy because it uploads on demand.
+    status = 'capture_stale'
+    const captureAge = age(live.updatedAt, now) ?? hbAge
+    explain = `The last capture is ${captureAge} s old and the latest companion heartbeat is ${hbAge} s old. The companion uploads on demand, so an aging capture is expected while nothing changes in game. Answer from this capture and state its age instead of describing a lost link.`
   } else if (hb.gameRunning === false) {
     status = 'game_closed'
     explain = 'The game is not running. Data is from the last play session.'
@@ -153,6 +158,43 @@ export function feedStatus(live, c, now) {
 function sectionMeta(sec, now) {
   if (!sec) return null
   return {eventTime: iso(sec.eventTime), ageSeconds: age(sec.eventTime, now), source: sec.source}
+}
+
+export function hearthstoneObservation(c) {
+  const sec = c?.sections?.meta
+  if (!sec?.data || c.unavailable?.meta?.eventTime >= sec.eventTime) return
+  const {bindLocation, hearthCooldown} = sec.data
+  const {remainingSeconds, ready} = hearthCooldown ?? {}
+  const as_of = iso(sec.eventTime)
+  const readyAt = as_of && Number.isSafeInteger(remainingSeconds) && remainingSeconds >= 0 && ready === (remainingSeconds === 0)
+    ? iso(sec.eventTime + remainingSeconds) : null
+  if (!bindLocation && !readyAt) return
+  return {
+    ...(bindLocation ? {bindLocation} : {}),
+    ...(readyAt ? {cooldownRemainingSecondsAtCapture: remainingSeconds, readyAtCapture: ready, readyAt} : {}),
+    src: (sec.source || 'ForeverLink') + '/meta', as_of,
+  }
+}
+
+export function travelObservations(c) {
+  const sec = c?.sections?.travel
+  if (!Array.isArray(sec?.data?.options) || c.unavailable?.travel?.eventTime >= sec.eventTime) return
+  const as_of = iso(sec.eventTime)
+  const src = (sec.source || 'ForeverLink') + '/travel'
+  return sec.data.options.flatMap(option => {
+    const {kind, id, name, destination, remainingSeconds, ready, equipped, equipCooldownSeconds,
+      reagentId, reagentCount, useIn} = option ?? {}
+    if (!['item', 'spell'].includes(kind) || !Number.isSafeInteger(id) || id <= 0 || !name) return []
+    const readyAt = as_of && Number.isSafeInteger(remainingSeconds) && remainingSeconds >= 0
+      ? iso(sec.eventTime + remainingSeconds) : null
+    return [{kind, id, name, destination,
+      ...(readyAt ? {cooldownRemainingSecondsAtCapture: remainingSeconds, readyAt} : {}),
+      ...(typeof ready === 'boolean' ? {ready} : {}),
+      ...(typeof equipped === 'boolean' ? {equipped} : {}),
+      ...(equipCooldownSeconds ? {equipCooldownSeconds} : {}),
+      ...(reagentId ? {reagentId, ...(reagentCount != null ? {reagentCount} : {})} : {}),
+      ...(useIn ? {useIn} : {}), src, as_of}]
+  })
 }
 
 export function characterState(live, id, now = Date.now() / 1000, includeLoadout = false, local = null) {

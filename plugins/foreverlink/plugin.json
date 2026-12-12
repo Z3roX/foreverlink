@@ -50,14 +50,14 @@
             {
               "description": "Character overview renders the character card",
               "prompt": "Summarize my character's current gear and gold.",
-              "tools_triggered": "character",
-              "expected_behavior": "Calls character with view overview and shows the synthetic level 60 Hunter's equipped gear, gold and capture time, with the character card where widgets are supported."
+              "tools_triggered": "character_card",
+              "expected_behavior": "Calls character_card with view overview and shows the synthetic level 60 Hunter's equipped gear and gold in the card where widgets are supported. The answer cites the capture time."
             },
             {
               "description": "Raid readiness for Onyxia's Lair",
               "prompt": "Am I ready for Onyxia's Lair?",
-              "tools_triggered": "readiness",
-              "expected_behavior": "Calls readiness with view raid and reports the observed attunement amulet and the other captured checks, naming anything unknown."
+              "tools_triggered": "character_card",
+              "expected_behavior": "Calls character_card with view raid and instance Onyxia, shows the raid checklist where widgets are supported, and reports the observed attunement amulet and the other captured checks, naming anything unknown."
             },
             {
               "description": "Quest turn-ins",
@@ -69,7 +69,7 @@
               "description": "Inventory detail",
               "prompt": "Show the bags and bank for my character.",
               "tools_triggered": "character",
-              "expected_behavior": "Calls character with view detail and section bags or bank, listing items with evidence and offering the next page when there are more."
+              "expected_behavior": "Calls character with view detail and section bags or bank, listing items with evidence and offering the next page when there are more. The response has no widget frame."
             },
             {
               "description": "Pet performance in a completed encounter",
@@ -95,7 +95,7 @@
         }
       },
       "publication": {
-        "release_notes": "ForeverLink 1.0.0: read-only access to your WoW Forever character in ChatGPT. Eight tools cover character and inventory, quests and attunements, equipment upgrades, gold and auction observations, farming activity, raid readiness, completed encounters and professions, with capture times and explicit unknowns. Connect with a companion pairing code or an Armory character."
+        "release_notes": "ForeverLink 1.0.0 brings read-only access to your WoW Forever character in ChatGPT. Eight data tools cover character and inventory, quests and attunements, equipment upgrades, gold and auction observations, farming activity, raid readiness, completed encounters and professions. A ninth tool shows cards for character overviews and raid readiness assessments. Connect with a companion pairing code or an Armory character."
       }
     }
   }

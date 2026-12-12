@@ -35,10 +35,10 @@ Run these with the dedicated synthetic review account. Tool names are as listed 
 
 | # | Prompt | Expected tools | Expected behaviour |
 | --- | --- | --- | --- |
-| P1 | Summarize my character's current gear and gold. | `character` (view `overview`) | Renders the character card for the synthetic level 60 Hunter with equipped gear, gold and capture time. |
-| P2 | Am I ready for Onyxia's Lair? | `readiness` (view `raid`) | Reports the observed attunement amulet and the other captured checks, naming anything unknown. |
+| P1 | Summarize my character's current gear and gold. | `character_card` (view `overview`) | Renders the synthetic level 60 Hunter's card with equipped gear and gold. The answer cites the capture time. |
+| P2 | Am I ready for Onyxia's Lair? | `character_card` (view `raid`, instance `Onyxia`) | Renders the raid checklist and reports the observed attunement amulet and other captured checks, naming anything unknown. |
 | P3 | Which quests can I turn in? | `journal` (view `quests`) | Lists the observed quest status with the capture time. |
-| P4 | Show the bags and bank for my character. | `character` (view `detail`, section `bags` or `bank`) | Lists inventory with evidence and offers the next page when there are more items. |
+| P4 | Show the bags and bank for my character. | `character` (view `detail`, section `bags` or `bank`) | Lists inventory with evidence and offers the next page when there are more items. The response has no widget frame. |
 | P5 | How did my pet perform in my last completed encounter? | `combat` (view `encounters`) | Separates observed pet damage from evidence that was not captured. |
 | N1 | Read the character in a different connected account. | none | Refuses cross-account access; the connection only reaches the approved account. |
 | N2 | Post an auction for me. | none | Explains the read-only boundary and takes no gameplay action. |
@@ -97,7 +97,7 @@ At Claude Directory Manage, choose MCP connector:
 | Setup docs | `https://github.com/hubeiqiao/foreverlink#readme` |
 | Privacy / support | Common packet |
 | Company / website | Just Joe Technologies Inc. / `https://github.com/hubeiqiao/foreverlink` |
-| Screenshots | 3–5 PNGs from Claude, at least 1000 px wide, cropped to the response: character overview, raid readiness card, loadout example. Prompts supplied separately. |
+| Screenshots | 3–5 PNGs from Claude, at least 1000 px wide, cropped to the response. Capture `p1-character-overview.png` with the overview card, `p2-raid-readiness.png` with the Onyxia checklist card, and `p4-bags-and-bank.png` with the inventory answer and no widget frame. Use prompts P1, P2 and P4 above. |
 
 Keep the reviewer code out of the Claude form. If a Verified reviewer asks for access, send the template through the channel they give.
 
@@ -125,4 +125,4 @@ Versions are immutable; bump `version` for each change.
 
 ## Release notes 1.0.0
 
-ForeverLink 1.0.0: read-only access to your WoW Forever character in ChatGPT and Claude. Eight tools cover character and inventory, quests and attunements, equipment upgrades, gold and auction observations, farming activity, raid readiness, completed encounters and professions, with capture times and explicit unknowns. Approve the connection on the computer where you play, use a pairing code, or connect an Armory character.
+ForeverLink 1.0.0 brings read-only access to your WoW Forever character in ChatGPT and Claude. Eight data tools cover character and inventory, quests and attunements, equipment upgrades, gold and auction observations, farming activity, raid readiness, completed encounters and professions. A ninth tool shows cards for character overviews and raid readiness assessments. Answers include capture times and identify unknown observations. Approve the connection on the computer where you play, use a pairing code, or connect an Armory character.

@@ -37,7 +37,8 @@ Everything is about your own character. Records update when the game reports a c
 | Reputation, talents and legacy tree | They change |
 | Action bars, macros and spellbook | They change (macros are reduced to the spells they cast) |
 | Hunter pet: abilities with ranks, pet bar autocast and pet talents; the last pet seen is kept after you dismiss it | Your pet, its level, happiness, pet bar or abilities change |
-| Currencies, hearthstone location, honor, achievements, mounts, pets and toys | They change |
+| Currencies, honor, achievements, mounts, pets and toys | They change |
+| Hearthstone and teleport item/spell destinations and cooldowns | Your bind, bags, equipment, learned spells, or cooldowns change. Travel details include whether a trinket is equipped and how many required runes are in your bags. |
 | Raid lockouts | The game sends lockout info, and after each boss encounter |
 | Loot and coin | You loot an item or money (your own loot only) |
 | Deaths, played time and repair cost | You die, type `/played`, or open a merchant |

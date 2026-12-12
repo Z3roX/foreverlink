@@ -23,7 +23,7 @@ const news = {checkedAt: Date.now(), posts: [{title: 'Fixture hotfix',
   changes: [{heading: 'Hunter', text: 'Synthetic change', tags: ['hunter']}],
 }]}
 const input = assembleState(snapshot, live, null, {histories, news})
-const env = {LIVE: {idFromName: name => name, get: () => ({callTool: (name, args) => callTool(name, args, input)})}}
+const env = {LIVE: {idFromName: name => name, get: () => ({callTool: (name, args, options) => callTool(name, args, input, undefined, options)})}}
 let id = 0
 async function worker(method, params) {
   const response = await handleMcp(new Request('https://fixture.example/mcp', {
@@ -48,9 +48,11 @@ try {
   checkServerIcons({icons}, 'https://fixture.example')
   assert.deepEqual(await client.listTools(), (await worker('tools/list')).result)
   for (const [name, args] of [['whoami', {}], ['journal', {view: 'quests'}], ['character', {view: 'detail'}],
-    ['journal', {view: 'news'}], ['readiness', {view: 'raid'}]]) {
+    ['journal', {view: 'news'}], ['readiness', {view: 'raid'}],
+    ['character_card', {view: 'overview'}], ['character_card', {view: 'raid', instance: 'Onyxia'}]]) {
     const actual = await client.callTool({name, arguments: args})
     assert.deepEqual(actual, (await worker('tools/call', {name, arguments: args})).result, name)
+    assert.equal(Object.hasOwn(actual.structuredContent, 'card'), name === 'character_card')
     assert.doesNotMatch(JSON.stringify(actual), /Hidden|Private/)
   }
   const bad = {name: 'whoami', arguments: {id: 'other'}}

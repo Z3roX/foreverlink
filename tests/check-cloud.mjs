@@ -447,14 +447,17 @@ await runtime(async f => {
   assert.equal((await f.mcp(a.upload_token, 'tools/list')).status, 401)
   assert.equal((await f.put('/snapshot', tokens.access_token, fixtures.a)).status, 401)
   const list = await (await f.mcp(tokens.access_token, 'tools/list')).json()
-  assert.equal(list.result.tools.length, 8)
+  assert.equal(list.result.tools.length, 9)
   for (const tool of list.result.tools) {
     assert.ok(tool.title)
     assert.equal(tool.annotations.readOnlyHint, true)
     assert.deepEqual(tool.securitySchemes, [{type: 'oauth2', scopes: ['mcp:read']}])
     assert.deepEqual(tool._meta.securitySchemes, tool.securitySchemes)
   }
-  const uri = list.result.tools.find(tool => tool.name === 'character')._meta.ui.resourceUri
+  const renderers = list.result.tools.filter(tool => tool._meta.ui?.resourceUri || tool._meta['openai/outputTemplate'])
+  assert.deepEqual(renderers.map(tool => tool.name), ['character_card'])
+  assert.equal(renderers[0].title, 'Character card')
+  const uri = renderers[0]._meta.ui.resourceUri
   const card = (await (await f.mcp(tokens.access_token, 'resources/read', {uri})).json()).result.contents[0]
   assert.deepEqual(card._meta.ui.csp, {connectDomains: [], resourceDomains: []})
   assert.equal(card._meta.ui.domain, host)
@@ -1121,6 +1124,11 @@ await test('Glama callbacks connect only with the reviewer code, never a player 
   const tool = await (await f.mcp(tokens.access_token, 'tools/call',
     {name: 'readiness', arguments: {view: 'raid', instance: 'Onyxia'}})).json()
   assert.equal(tool.result.structuredContent.attunement.owned, 1, 'Glama reads the synthetic account')
+  assert.equal(tool.result.structuredContent.card, undefined)
+  const card = await (await f.mcp(tokens.access_token, 'tools/call',
+    {name: 'character_card', arguments: {view: 'raid', instance: 'Onyxia'}})).json()
+  assert.equal(card.result.structuredContent.attunement.owned, 1, 'the card uses the same synthetic account')
+  assert.ok(card.result.structuredContent.card.raid.checklist.length)
 }, reviewVars))
 
 await test('wrong reviewer codes fail and count toward the pairing limit', () => runtime(async f => {
@@ -2785,7 +2793,7 @@ await test('Armory-only account exchanges a PKCE code and answers tools from the
   assert.ok(stored.data.account.receipt && stored.data.account.armory)
   assert.ok(stored.tables.includes('live'))
   const list = await (await f.mcp(tokens.access_token, 'tools/list')).json()
-  assert.equal(list.result.tools.length, 8)
+  assert.equal(list.result.tools.length, 9)
   const call = async (name, args) => (await (await f.mcp(tokens.access_token, 'tools/call', {name, arguments: args})).json()).result
   const armory = (await call('character', {view: 'armory'})).structuredContent
   assert.deepEqual([armory.status, armory.source, armory.data.level, armory.data.gear[0].name], ['known', 'armory', 60, 'Fixture Bow'])
@@ -2940,7 +2948,7 @@ await test('each origin completes OAuth on its own and keeps grants, codes, clie
   const tokens = await issued.json()
   assert.equal((await old.mcp(tokens.access_token)).status, 200)
   const card = await (await old.mcp(tokens.access_token, 'tools/list')).json()
-  const uri = card.result.tools.find(tool => tool.name === 'character')._meta.ui.resourceUri
+  const uri = card.result.tools.find(tool => tool.name === 'character_card')._meta.ui.resourceUri
   const resource = (await (await old.mcp(tokens.access_token, 'resources/read', {uri})).json()).result.contents[0]
   assert.equal(resource._meta.ui.domain, legacy)
   assert.equal(resource._meta['openai/widgetDomain'], legacy)
@@ -3320,7 +3328,7 @@ await test('one newest socket handles a pull and a late reply does not extend th
   const owner = await f.signUp()
   const client = await (await f.register(callbacks[0])).json()
   const tokens = await f.link(owner, client)
-  const at = Date.now() / 1000 - 20
+  const at = Date.now() / 1000 - 181
   await f.put('/live', owner.upload_token, {version: 1, updatedAt: at, heartbeat: {at, gameRunning: true},
     currentCharacter: 'fixture-a', characters: {'fixture-a': {sections: {}}}})
   const connect = async () => {
@@ -3351,7 +3359,11 @@ await test('one newest socket handles a pull and a late reply does not extend th
   const secondQuestion = ask()
   await stub.fixtureReleasePull(reads + 2)
   for (const response of await Promise.all([firstQuestion, secondQuestion])) {
-    assert.equal((await response.json()).result.structuredContent.feed.uploadedAt, new Date(at * 1000).toISOString())
+    const {feed} = (await response.json()).result.structuredContent
+    assert.equal(feed.uploadedAt, new Date(at * 1000).toISOString())
+    assert.equal(feed.status, 'capture_stale')
+    assert.ok(feed.companionHeartbeatAgeSeconds >= 181)
+    assert.doesNotMatch(feed.explain, /disconnected|offline|reconnect/i)
   }
   const lateAt = Date.now() / 1000
   await stub.fixtureLateReply(JSON.stringify({type: 'live', id, doc: {version: 1, updatedAt: lateAt,
