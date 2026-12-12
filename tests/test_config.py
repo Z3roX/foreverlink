@@ -390,3 +390,24 @@ class AutostartInstallTests(unittest.TestCase):
             install_windows_task('Fixture Task', next_xml, run=record)
         self.assertEqual(payloads, [next_xml, old_xml])
         self.assertEqual([cmd[1] for cmd in self.calls], ['/Query', '/End', '/Create', '/Run', '/Create', '/Run'])
+
+    def test_schtasks_reinstall_over_a_stopped_task_on_a_localized_windows(self):
+        from launch_agent import install_windows_task
+        from subprocess import CompletedProcess
+
+        old_xml = '<Task><Settings><Enabled>true</Enabled></Settings><Actions/></Task>'
+        # schtasks prints this error in the display language; only the /HRESULT status is language-independent.
+        localized = "ERREUR : la tâche n'est pas en cours d'exécution.".encode('cp850')
+
+        def run(command, **_options):
+            self.calls.append(command)
+            if command[1] == '/Query':
+                return CompletedProcess(command, 0, old_xml.encode('utf-16'), b'')
+            if command[1] == '/End':
+                code = 0x8004130B if '/HRESULT' in command else 1
+                return CompletedProcess(command, code, b'', localized)
+            return CompletedProcess(command, 0, b'', b'')
+
+        with patch('processes.windows_utility', return_value=r'C:\Windows\System32\schtasks.exe'):
+            install_windows_task('Fixture Task', old_xml, run=run)
+        self.assertEqual([cmd[1] for cmd in self.calls], ['/Query', '/End', '/Create', '/Run'])

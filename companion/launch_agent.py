@@ -273,9 +273,9 @@ def install_windows_task(task, rendered, *, run=processes.run, already_stopped=F
         except (UnicodeError, ET.ParseError) as error:
             raise InstallError('Could not read the existing scheduled task XML') from error
         if not already_stopped:
-            stopped = call('/End', allowed=None)
-            if ((stopped.returncode & 0xffffffff) not in (0, 0x8004130B)
-                    and b'not currently running' not in stopped.stderr.lower()):
+            # Without /HRESULT, a stopped task exits 1 with an error in the display language.
+            stopped = call('/End', '/HRESULT', allowed=None)
+            if (stopped.returncode & 0xffffffff) not in (0, 0x8004130B):
                 raise InstallError(f'schtasks /End failed with exit status {stopped.returncode}')
     elif (query.returncode & 0xffffffff) in (2, 0x80070002) or b'cannot find the file specified' in query.stderr.lower():
         previous, enabled = None, False

@@ -3,6 +3,7 @@
 Run: python3 -m unittest tests/test_live.py  (needs luajit on PATH)
 """
 import json
+import os
 import shutil
 import subprocess
 import tempfile
@@ -902,6 +903,53 @@ class LiveTest(unittest.TestCase):
         prefix = hashlib.sha256(str(sv).encode()).hexdigest()[:8] + '-'
         # snapshot.py: sha256(BagBrother name + ' ' + realm key)
         self.assertEqual(alias('Hunterx', 'Testrealm'), prefix + hashlib.sha256(b'Hunterx Testrealm PvP').hexdigest()[:8])
+
+    def test_capture_follows_a_second_character_saved_on_the_same_account(self):
+        from forever_config import Config, discover
+
+        account = self.dir / 'WTF/Account/SYNTHETIC'
+        saved = account / 'SavedVariables'
+        saved.mkdir(parents=True)
+        (self.dir / 'Logs').mkdir()
+        now = int(time.time())
+        realm = 'Synthétique'
+
+        def save(name, at):
+            body = json.dumps({'name': name, 'realm': realm, 'class': 'HUNTER', 'level': 10}, ensure_ascii=False)
+            (saved / 'ForeverLink.lua').write_text(
+                f'ForeverLinkDB = {{ last = {{ player = {{ t = {at}, owner = '
+                f'{json.dumps(name + "-" + realm, ensure_ascii=False)}, body = {json.dumps(body, ensure_ascii=False)} }} }} }}',
+                encoding='utf-8')
+            # Forever names the character folders' group by number, not by the realm name.
+            own = account / '91' / name / 'SavedVariables/ForeverLink.lua'
+            own.parent.mkdir(parents=True, exist_ok=True)
+            own.write_text('ForeverLinkCharDB = {}')
+            for path in (own, saved / 'ForeverLink.lua'):
+                os.utime(path, (at + 1, at + 1))
+
+        def records(session, name, at):
+            return [f'FLK1 {session} 1 player 1/1 {at} ' + json.dumps({'name': name, 'realm': realm}, ensure_ascii=False),
+                    f'FLK1 {session} 2 stats 1/1 {at} ' + json.dumps({'hitModifier': 1})]
+
+        config = Config(self.dir, self.dir / 'state', account='SYNTHETIC')
+        save('Firstsynth', now - 600)
+        first = discover(config)
+        save('Secondsynth', now - 60)
+        (self.dir / 'Logs/General.log').write_text(as_general_log(
+            records('a', 'Firstsynth', now - 600) + records('b', 'Secondsynth', now - 60) +
+            [f'FLK1 PROBE b-{now} sink=clog-nopad t={now}']), encoding='utf-8')
+        path = self.dir / 'state/live-state.json'
+        path.parent.mkdir()
+        with patch.object(live, 'game_running', return_value=True):
+            polls = iter(range(3))
+            second = live.run(self.dir, None, path, interval=0, player=first, select_player=lambda: discover(config),
+                              stop_capture=lambda: next(polls, None) is None)
+            self.assertEqual((second.name, second.realm), ('Secondsynth', realm))
+            state = live.run(self.dir, None, path, once=True, player=second, select_player=lambda: discover(config))
+        self.assertEqual(state.current, second.id)
+        self.assertEqual(list(state.data['characters']), [second.id])
+        self.assertIn('stats', state.data['characters'][second.id]['sections'])
+        self.assertEqual(state.data['probe']['token'], f'b-{now}')
 
     def test_skill_console_line(self):
         st = self.state_from(as_general_log(addon_lines()) + time.strftime('%-m/%-d %H:%M:%S.000') +
