@@ -79,7 +79,11 @@ export const cardHtml = `<!doctype html>
     }
     function render(output) {
       const card = output?.card;
-      if (!card) return;
+      if (!card) {
+        // A cached tool list can attach this card to a tool that no longer sends one: collapse instead of waiting.
+        if (output) { root.replaceChildren(); notifySize(); }
+        return;
+      }
       const header = el('header');
       const identity = [card.level == null ? null : 'Level ' + card.level, label(card.race), label(card.class)].filter(Boolean);
       header.append(el('h1', card.name || 'Character'));

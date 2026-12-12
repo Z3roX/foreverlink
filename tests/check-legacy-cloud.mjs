@@ -73,6 +73,7 @@ else {
   // instructions) changes only initialize and tools/list in both fixtures. Direct view routing, view descriptions,
   // and moving both widget template declarations to character_card change only initialize and tools/list.
   // The character detail hearthstone and travel sections and their guidance change only tools/list in both fixtures.
-  assert.equal(hash, 'bfb122ab3efc9e1db98a37e097338a147cf0a288ccd466c6d4e53ce70015556a')
+  // Collapsing the card when a tool result carries no card changes only the widget resource read.
+  assert.equal(hash, '1ead1a3f9cad24de3211c7ad90b5cb66cab9bb232cf53f90553d91a221d3cfa8')
   console.log('Self-host and demo status, headers and response bytes match the expected wire contract.')
 }
