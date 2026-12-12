@@ -172,11 +172,13 @@ function inventoryDetail(kind, snapshot, cached, liveChar, args, now, db,
   const catalog = snapshot?.auctionItems
   const zh = args.lang === 'zh'
   const names = itemNames(liveChar, cached, args, db, {...catalog?.itemNames, ...(zh ? catalog?.itemNamesZh : {})})
-  const items = [...held.keys()].sort((a, b) => a - b).slice(offset, end).map(id => ({id,
-    name: (zh ? db?.items?.[id]?.zn || catalog?.itemNamesZh?.[id] || names[id] || db?.items?.[id]?.n || db?.names?.items?.[id]
-      : englishItem(db, id, names[id], catalog?.itemNamesZh?.[id])) ?? null,
-    ...(mail ? mailItem(held.get(id)) : {count: held.get(id)}),
-  }))
+  const items = [...held.keys()].sort((a, b) => a - b).slice(offset, end).map(id => {
+    const name = zh ? db?.items?.[id]?.zn || catalog?.itemNamesZh?.[id] || names[id] || db?.items?.[id]?.n || db?.names?.items?.[id]
+      : englishItem(db, id, names[id], catalog?.itemNamesZh?.[id])
+    // Keep a full page within the response budget even for long, escaped item names.
+    return {id, name: typeof name === 'string' ? Array.from(name.slice(0, 200)).slice(0, 100).join('') : null,
+      ...(mail ? mailItem(held.get(id)) : {count: held.get(id)})}
+  })
   const {src, as_of} = capture.meta
   return {items, count, truncated: end < count, ...(end < count ? {nextOffset: end} : {}),
     ...(mail && capture.money ? {money: capture.money} : {}),

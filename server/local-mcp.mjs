@@ -13,7 +13,7 @@ import {assembleState, callTool, instructions, mergeMarket, needsMarket, serverI
 import {loadCatalog, needsCatalog, needsEquipmentNames, needsNews, resolveTool, tools} from './tool-query.mjs'
 import {FARM_DAYS} from './farm-tools.mjs'
 import {newsRegion} from './forever-news.mjs'
-import {cardResources, cardTool, readCardResource} from './character-card.mjs'
+import {cardResources, readCardResource, returnsCharacterCard} from './character-card.mjs'
 import {ArmoryCache, loadArmory} from './armory.mjs'
 
 const {values: options} = parseArgs({options: {
@@ -45,11 +45,11 @@ function readLocalNames() {
     .then(({stdout}) => JSON.parse(stdout)).catch(() => null)
 }
 
-async function readState(name, now, lang = 'zh') {
+async function readState(name, now, lang = 'zh', renderCard = false) {
   const [snapshot, live, catalog, market] = await Promise.all([
     readJson(resolve(stateDir, 'latest.json')),
     readJson(resolve(stateDir, 'live-state.json')),
-    loadCatalog(name) ? readJson(resolve(stateDir, 'catalog.json')) : null,
+    (renderCard || loadCatalog(name)) ? readJson(resolve(stateDir, 'catalog.json')) : null,
     needsMarket.has(name) ? readJson(resolve(stateDir, 'live-market.json')) : null,
   ])
   const owner = snapshot?.characters?.[0]?.id ?? live?.currentCharacter
@@ -138,9 +138,10 @@ async function main() {
     if (!name) throw new McpError(ErrorCode.InvalidParams, 'Unknown tool or view')
     try {
       const now = Date.now() / 1000
-      const input = await readState(name, now, args.lang ?? 'en')
-      input.armory = await loadArmory(name, args, armory, {hasAddon: Boolean(input.owner)})
-      return callTool(name, args, input, now, {renderCard: params.name === cardTool.name})
+      const renderCard = returnsCharacterCard(params.name)
+      const input = await readState(name, now, args.lang ?? 'en', renderCard)
+      input.armory = await loadArmory(name, args, armory, {hasAddon: Boolean(input.owner), renderCard})
+      return callTool(name, args, input, now, {renderCard})
     } catch {
       throw new McpError(ErrorCode.InvalidParams, 'Check snapshot, character and arguments')
     }

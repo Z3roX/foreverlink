@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers'
 import { FARM_DAYS } from './farm-tools.mjs'
 import {assembleState, callTool, cleanLive, mergeMarket, needsMarket} from './mcp-core.mjs'
+import {characterCard} from './character-card.mjs'
 import {loadCatalog, needsNews} from './tool-query.mjs'
 import {newsRegion, refreshNews} from './forever-news.mjs'
 import {primeQuestIndex} from './quest-tools.mjs'
@@ -225,13 +226,15 @@ export class LiveState extends DurableObject {
 
   async callTool(name, args, {waitForFirstSave = false, renderCard = false} = {}) {
     const [snapshot, db] = await Promise.all([this.document('snapshot'),
-      loadCatalog(name) ? this.document('catalog') : null])
+      (renderCard || loadCatalog(name)) ? this.document('catalog') : null])
     let state = this.get(needsMarket.has(name))
     const owner = snapshot?.characters?.[0]?.id ?? state?.currentCharacter
     if (waitForFirstSave && !owner && name !== 'armory' && name !== 'official_news') {
       const message = 'Waiting for your first save. Log in to WoW with ForeverLink enabled and type /reload in game.\n' +
         '正在等待首次保存。请启用 ForeverLink 插件，登录魔兽世界并在游戏中输入 /reload。'
-      return {content: [{type: 'text', text: message}], structuredContent: {status: 'waiting_for_first_save', message}}
+      const structuredContent = {status: 'waiting_for_first_save', message}
+      if (renderCard) structuredContent.card = characterCard('summary', {}, {}, args.lang ?? 'en')
+      return {content: [{type: 'text', text: message}], structuredContent}
     }
     if (name === 'dungeon_log' && state?.characters?.[owner]) {
       const live = state.characters[owner]
@@ -248,7 +251,7 @@ export class LiveState extends DurableObject {
       read: () => JSON.parse(this.read('a*') ?? 'null'),
       write: value => this.ctx.storage.transactionSync(() => this.replace('a', JSON.stringify(value))),
     })
-    const armory = await loadArmory(name, args, this.armory, {hasAddon: Boolean(owner)})
+    const armory = await loadArmory(name, args, this.armory, {hasAddon: Boolean(owner), renderCard})
     // Cloud accounts pass their own reader; a self-hosted Worker reads its shared reference object.
     const loadReference = this.env.referencePrices ?? (this.env.LIVE
       ? region => this.env.LIVE.get(this.env.LIVE.idFromName(REFERENCE_OBJECT)).referencePrices(region) : null)

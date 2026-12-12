@@ -2469,6 +2469,9 @@ await test('an unused companion account can link and answer tools before its fir
     {name: 'character', arguments: {view: 'overview'}})).json()).result
   const waiting = await call()
   assert.equal(waiting.structuredContent.status, 'waiting_for_first_save')
+  assert.deepEqual(waiting.structuredContent.card, {
+    name: null, race: null, class: null, level: null, itemLevel: null, copper: null, resistances: {}, equipment: [],
+  })
   assert.match(waiting.content[0].text, /Log in.*\/reload/)
   assert.match(waiting.content[0].text, /登录.*\/reload/)
 

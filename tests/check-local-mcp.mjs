@@ -52,7 +52,7 @@ try {
     ['character_card', {view: 'overview'}], ['character_card', {view: 'raid', instance: 'Onyxia'}]]) {
     const actual = await client.callTool({name, arguments: args})
     assert.deepEqual(actual, (await worker('tools/call', {name, arguments: args})).result, name)
-    assert.equal(Object.hasOwn(actual.structuredContent, 'card'), name === 'character_card')
+    assert.equal(Object.hasOwn(actual.structuredContent, 'card'), ['character', 'character_card'].includes(name))
     assert.doesNotMatch(JSON.stringify(actual), /Hidden|Private/)
   }
   const bad = {name: 'whoami', arguments: {id: 'other'}}

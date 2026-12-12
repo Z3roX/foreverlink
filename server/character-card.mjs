@@ -38,6 +38,9 @@ export const cardTool = {
   }},
 }
 
+// Cached ChatGPT clients can still mount the v1 widget on character.
+export const returnsCharacterCard = name => name === 'character' || name === cardTool.name
+
 const shortText = value => typeof value === 'string' && value.trim() ? value.slice(0, 100) : null
 const observed = value => Number.isFinite(value) && value >= 0 ? value : null
 const resistanceTypes = ['fire', 'frost', 'nature', 'shadow', 'arcane', 'holy']

@@ -357,7 +357,7 @@ function requestedLink(args) {
 // Nothing here changes which character is linked: only the sign-in page does that.
 export async function loadArmory(name, args, source, options = {}) {
   const given = characterViews.has(name) && args?.armory != null
-  if (!given && !consumers.has(name)) return undefined
+  if (!given && !options.renderCard && !consumers.has(name)) return undefined
   try {
     const cache = source instanceof ArmoryCache ? source : new ArmoryCache(source, options)
     if (given) return await cache.lookup(requestedLink(args))

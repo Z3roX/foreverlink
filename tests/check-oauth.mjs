@@ -241,9 +241,9 @@ try {
     row.uri === cardTool._meta['openai/outputTemplate'] && row.mimeType === 'text/html+skybridge'))
   const overview = async name => (await (await post('/mcp', {jsonrpc: '2.0', id: 6, method: 'tools/call',
     params: {name, arguments: {view: 'overview'}}}, authHeaders)).json()).result.structuredContent
-  const {card, ...overviewData} = await overview('character_card')
-  assert.ok(card)
-  assert.deepEqual(overviewData, await overview('character'))
+  const characterCard = await overview('character_card')
+  assert.ok(characterCard.card)
+  assert.deepEqual(characterCard, await overview('character'))
   assert.ok(listed.result.tools.every(t => t.annotations.title && !/character \/ sources/.test(t.description)))
   const oversizedId = await (await post('/mcp', {jsonrpc: '2.0', id: '测'.repeat(60000), method: 'tools/list'}, authHeaders)).text()
   assert.ok(Buffer.byteLength(oversizedId) < 240)

@@ -27,3 +27,7 @@ node tests/check-oauth.mjs .wrangler/dry-run/oauth.js
 Check that new results ground estimates and identify missing observations. Before changing add-on coverage, update the source table. Keep new Wrangler or autostart tests local and use disposable state.
 
 Addon releases are tag-driven. See [CURSEFORGE.md](docs/CURSEFORGE.md).
+
+## Client compatibility
+
+Cached ChatGPT clients keep the tool names, argument meanings, template `_meta`, and widget URIs they received. `tools/call` must keep accepting every shipped tool name and argument. `tools/list` may change. Make additive changes to the call contract and preserve the result fields that cached templates read. Give changed widget HTML a new URI and keep the previous URI readable. Only `character_card` advertises a template today, while `character` still supplies the v1 card for cached clients.
