@@ -1,5 +1,6 @@
 // Pages for wowforeverlink.com. Content is author-written HTML; nothing here comes from a request.
 import {css} from './style.mjs'
+import {player, playerScript} from './player.mjs'
 import {appRequirement, askBlock, auctionQuestion, block, chatgptSetup, claudeFallback, claudeSteps, connectFlow, copyValue, disclosure, guideBody, guideCopy, macCommand, otherAssistants, remoteAssistantSteps, voiceSteps} from './guide.mjs'
 
 export const SITE = 'https://wowforeverlink.com'
@@ -103,37 +104,7 @@ const os = mobile ? null : /^win/i.test(platform) ? 'windows'
   : /^mac/i.test(platform) && navigator.maxTouchPoints < 2 ? 'mac' : null
 `
 
-// The hero clip plays muted and looped. Reduced motion keeps the poster until the player presses play.
-const heroScript = `
-const clip = document.querySelector('.hero-video')
-const video = clip.querySelector('video')
-const [start, play, sound] = ['start', 'play', 'sound'].map(name => clip.querySelector('.clip-' + name))
-function syncClip() {
-  start.hidden = !video.paused
-  play.setAttribute('aria-label', video.paused ? play.dataset.play : play.dataset.pause)
-  play.classList.toggle('paused', video.paused)
-  sound.setAttribute('aria-label', video.muted ? sound.dataset.on : sound.dataset.off)
-  sound.classList.toggle('muted', video.muted)
-}
-for (const event of ['play', 'pause', 'volumechange']) video.addEventListener(event, syncClip)
-start.addEventListener('click', () => video.play())
-play.addEventListener('click', () => video.paused ? video.play() : video.pause())
-sound.addEventListener('click', () => {
-  video.muted = !video.muted
-  syncClip()
-  if (!video.muted && video.paused) video.play()
-})
-if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
-  video.autoplay = false
-  video.pause()
-  syncClip()
-} else {
-  video.play().catch(syncClip)
-}
-play.hidden = sound.hidden = false
-`
-
-const platformScript = setupScript + heroScript + `
+const platformScript = setupScript + playerScript + `
 const actions = document.querySelector('.hero-actions')
 const primary = actions.querySelector('.download-primary')
 const alternatives = [...actions.querySelectorAll('[data-download-os]')]
@@ -162,7 +133,7 @@ window.addEventListener('hashchange', openHosting)
 const guidePlatformScript = setupScript + `
 if (os === 'mac' && !new URLSearchParams(location.search).has('os')) document.getElementById('os-mac').checked = true
 if (os === 'mac') for (const install of document.querySelectorAll('.scene-download img[data-mac]')) install.src = install.dataset.mac
-`
+` + playerScript
 
 export function scriptsFor(path) {
   if (path === '/' || path === '/zh') return [copyScript, platformScript]
@@ -209,15 +180,10 @@ const en = {
     ['trade_engraving', 'Professions', guideCopy.en.craft],
     ['inv_misc_coin_02', 'Auctions', 'Should I relist or undercut any of my auctions?'],
   ],
-  clip: {
-    label: 'Asking ChatGPT Voice about my character while playing WoW Forever',
-    play: 'Play video', pause: 'Pause video', on: 'Turn sound on', off: 'Turn sound off',
-  },
   addonLink: 'Download the addon',
   voice: {
     title: '<span>Play with</span> <em>ChatGPT Voice</em>',
     line: 'Mid-flight, ChatGPT Voice checks your real gold and works out how many hours of Maraudon still stand between you and the epic mount.',
-    label: 'Asking ChatGPT Voice while playing WoW Forever: will I get my epic mount today?',
   },
   connectTitle: 'Choose <em>your app</em>',
   armory: ['No install? Use the Armory', [
@@ -289,15 +255,10 @@ const zh = {
     ['trade_engraving', '专业技能', guideCopy.zh.craft],
     ['inv_misc_coin_02', '拍卖行', '我挂的拍卖要不要压价或重新上架？'],
   ],
-  clip: {
-    label: '边玩《魔兽世界：无限》边用 ChatGPT 语音问自己的角色',
-    play: '播放视频', pause: '暂停视频', on: '打开声音', off: '关闭声音',
-  },
   addonLink: '下载插件',
   voice: {
     title: '<span>用语音问</span> <em>ChatGPT</em>',
     line: '边飞边问，ChatGPT 看你的真实金币，算出今天还差多少、刷几个小时能拿到千金马。',
-    label: '玩《魔兽世界：无限》时用 ChatGPT 语音问：今天能拿到千金马吗？',
   },
   connectTitle: '选择你用的 <em>AI 应用</em>',
   armory: ['暂时不想装？用英雄榜', [
@@ -510,7 +471,7 @@ export function home(t, source = 'addon') {
     <p class="sub">${t.lead}</p>
     ${heroActions(download, guidePath, lang, t.addonLink)}
   </div>
-  ${heroClip(t.clip, lang)}
+  ${player(lang, {hero: true, cls: 'hero-video'})}
 </div></section>
 
 <ol class="wrap journey">
@@ -527,7 +488,7 @@ export function home(t, source = 'addon') {
       <h2 class="block-title">${voice.title}</h2>
       <p class="block-line">${voice.line}</p>
     </div>
-    <video class="shot" controls playsinline preload="none" poster="/media/hero-voice-${lang}.webp" src="/media/hero-voice-${lang}.mp4" width="720" height="960" aria-label="${voice.label}"></video>
+    ${player(lang)}
     ${voiceSteps(lang)}
   </div>
 </div></section>
@@ -553,26 +514,6 @@ ${hosting(t, lang)}
 </div></section>
 </main>`
   return page(t, body, {path: t.path, preloadImage: `/media/hero-voice-${lang}.webp`})
-}
-
-const clipGlyph = d => `<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="${d}"/></svg>`
-const clipIcons = {
-  play: clipGlyph('M8 5.5v13a1 1 0 0 0 1.5.86l10.6-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5Z'),
-  pause: clipGlyph('M7 5h3.5v14H7zM13.5 5H17v14h-3.5z'),
-}
-// One speaker with sound waves or a cross: the class on the button picks which.
-const soundIcon = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M3 9h3.5L11 5v14l-4.5-4H3z"/><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path class="on" d="M14.5 9a4.5 4.5 0 0 1 0 6M17 6.5a8 8 0 0 1 0 11"/><path class="off" d="m15 9.5 5 5m0-5-5 5"/></g></svg>'
-
-// The voice promo short, captions burned in. Width and height reserve its 3:4 box before the poster loads.
-function heroClip(clip, lang) {
-  return `<figure class="hero-video">
-    <video autoplay muted loop playsinline preload="metadata" poster="/media/hero-voice-${lang}.webp" width="720" height="960" aria-label="${clip.label}"><source src="/media/hero-voice-${lang}.mp4" type="video/mp4"></video>
-    <button type="button" class="clip-start" aria-label="${clip.play}" hidden>${clipIcons.play}</button>
-    <div class="clip-controls">
-      <button type="button" class="clip-play" aria-label="${clip.pause}" data-play="${clip.play}" data-pause="${clip.pause}" hidden>${clipIcons.pause}${clipIcons.play}</button>
-      <button type="button" class="clip-sound muted" aria-label="${clip.on}" data-on="${clip.on}" data-off="${clip.off}" hidden>${soundIcon}</button>
-    </div>
-  </figure>`
 }
 
 function guide(t, otherPath, os) {

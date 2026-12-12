@@ -68,9 +68,19 @@ for (const [lang, home, guide, expected] of [
   const voice = home.match(/<section id="voice">([\s\S]*?)<\/section>/)?.[1]
   assert.ok(voice && home.indexOf(voice) > home.indexOf('class="hero"') && home.indexOf(voice) < home.indexOf('id="connect"'), lang)
   assert.equal(home.match(/<video /g)?.length, 2)
-  assert.doesNotMatch(guide, /<video /)
+  // The guide's last step plays the same clip in the same player.
+  assert.equal(guide.match(/<video /g)?.length, 1)
+  assert.match(guide.match(/<section class="guide-step addon-flow" id="addon">[\s\S]*?<\/section>/)[0], /class="player addon-voice"[\s\S]*<video [^>]*preload="none"/)
+  // One custom player everywhere: no native controls, a centre button, a bar and two corner buttons.
+  for (const html of [home, guide]) {
+    // Native controls only as the no-JavaScript fallback on the click-to-watch videos; the player removes them.
+    for (const tag of html.match(/<video [^>]+>/g)) assert.equal(/\scontrols\b/.test(tag), !tag.includes('autoplay'), tag)
+    for (const part of ['player-big', 'player-bar player-ui', 'player-mute', 'player-full']) {
+      assert.equal(html.match(new RegExp(`class="${part}"`, 'g'))?.length, html.match(/<video /g).length, part)
+    }
+  }
   const video = voice.match(/<video [^>]+>/)[0]
-  for (const attr of ['controls', 'playsinline', 'preload="none"', 'width="720"', 'height="960"',
+  for (const attr of ['playsinline', 'preload="none"', 'width="720"', 'height="960"',
     `src="/media/hero-voice-${lang}.mp4"`, `poster="/media/hero-voice-${lang}.webp"`]) assert.ok(video.includes(attr), attr)
   assert.doesNotMatch(video, /autoplay/)
   const list = /<ol class="steps voice-steps">(.*?)<\/ol>/s
@@ -175,8 +185,9 @@ for (const [home, guidePath, count, gameTitle, headings] of [
   assert.ok(hero.includes(`<source src="/media/hero-voice-${lang}.mp4" type="video/mp4">`), lang)
   assert.ok(home.includes(`<link rel="preload" href="/media/hero-voice-${lang}.webp" as="image" type="image/webp" fetchpriority="high">`), lang)
   assert.doesNotMatch(home, /rel="preload"[^>]+\.mp4/)
-  for (const control of ['clip-start', 'clip-play', 'clip-sound']) {
-    assert.match(hero, new RegExp(`<button type="button" class="${control}[^"]*" aria-label="[^"]+"[^>]* hidden>`), control)
+  assert.match(hero, /<figure class="player hero-video" data-mode="hero" data-state="playing" data-muted tabindex="0" aria-label="[^"]+"/)
+  for (const control of ['player-big', 'player-mute', 'player-full']) {
+    assert.match(hero, new RegExp(`<button type="button" class="${control}" aria-label="[^"]+">`), control)
   }
   for (const file of [`hero-voice-${lang}.mp4`, `hero-voice-${lang}.webp`]) {
     assert.ok(existsSync(new URL(`../site/public/media/${file}`, import.meta.url)), file)
@@ -417,24 +428,20 @@ async function checkSetupInChrome() {
         assert.ok(box.x >= 0 && box.x + box.width <= width, path)
         assert.ok(await clip.locator('video').evaluate(video => video.muted && video.loop && video.playsInline), path)
         if (javaScriptEnabled) {
-          const [play, sound, start] = ['.clip-play', '.clip-sound', '.clip-start'].map(name => clip.locator(name))
-          assert.ok(await play.isVisible() && await sound.isVisible(), path)
-          // The clip's own title is at the top: the controls sit in its bottom-right corner, 44 px targets.
-          for (const control of [play, sound]) {
-            const button = await control.boundingBox()
-            assert.ok(button.width >= 44 && button.height >= 44, path)
-            assert.ok(box.y + box.height - (button.y + button.height) <= 16 && box.x + box.width - (button.x + button.width) <= 70, `${path} ${width} clip controls`)
-          }
-          await clip.locator('video').evaluate(video => video.paused && new Promise(resolve => video.addEventListener('playing', resolve, {once: true})))
+          const [big, sound, full] = ['.player-big', '.player-mute', '.player-full'].map(name => clip.locator(name))
+          // The muted loop starts by itself: no centre button, sound and full screen in the corner.
+          await clip.locator('video').evaluate(video => (!video.paused && video.readyState >= 3) || new Promise(resolve => video.addEventListener('playing', resolve, {once: true})))
+          await big.waitFor({state: 'hidden', timeout: 5000}).catch(() => {})
+          await big.evaluate(button => new Promise((resolve, reject) => {
+            const start = performance.now()
+            const check = () => getComputedStyle(button).opacity === '0' ? resolve()
+              : performance.now() - start > 5000 ? reject(new Error('centre button still showing')) : setTimeout(check, 20)
+            check()
+          }))
           assert.equal(await sound.getAttribute('aria-label'), path === '/' ? 'Turn sound on' : '打开声音')
-          await sound.click()
-          assert.equal(await clip.locator('video').evaluate(video => video.muted), false, path)
-          assert.equal(await sound.getAttribute('aria-label'), path === '/' ? 'Turn sound off' : '关闭声音')
-          await sound.click()
-          assert.ok(await clip.locator('video').evaluate(video => video.muted), path)
-          await start.waitFor({state: 'hidden', timeout: 5000})
+          assert.equal(await full.getAttribute('aria-label'), path === '/' ? 'Full screen' : '全屏')
         } else {
-          assert.equal(await clip.locator('button:visible').count(), 0, path)
+          assert.equal(await clip.locator('button:visible, [role="slider"]:visible').count(), 0, path)
         }
         if (width === 375) {
           // Scale the original setup labels (26 px for download/Terminal and 22 px for Connect) with the crop.
@@ -499,22 +506,141 @@ async function checkSetupInChrome() {
       }
       await homepage.context().close()
     }
-    // Reduced motion: the poster stays up with a play button until the player asks for motion.
+    // Reduced motion: the poster stays up with a play button until the visitor presses it, then it plays with sound.
     for (const path of ['/', '/zh']) {
       const still = await sitePage({viewport: {width: 375, height: 820}, isMobile: true, reducedMotion: 'reduce'})
       await still.goto(origin + path)
       const clip = still.locator('.hero-video')
       const video = clip.locator('video')
       assert.ok(await video.evaluate(video => video.paused && !video.autoplay && video.currentTime === 0), path)
-      assert.ok(await clip.locator('.clip-start').isVisible(), path)
-      await clip.locator('.clip-start').click()
-      await video.evaluate(video => video.paused && new Promise(resolve => video.addEventListener('playing', resolve, {once: true})))
-      // Media events arrive as tasks after the state flips, so wait for the controls to follow.
-      await clip.locator('.clip-start').waitFor({state: 'hidden', timeout: 5000})
-      await clip.locator('.clip-play').click()
+      assert.equal(await clip.getAttribute('data-state'), 'poster', path)
+      assert.ok(await clip.locator('.player-big').isVisible(), path)
+      assert.equal(await clip.locator('.player-corner').evaluate(corner => getComputedStyle(corner).opacity), '0', path)
+      await clip.locator('.player-big').click()
+      await video.evaluate(video => (!video.paused && video.readyState >= 3) || new Promise(resolve => video.addEventListener('playing', resolve, {once: true})))
+      assert.ok(await video.evaluate(video => !video.muted && !video.loop), path)
+      // Media events arrive as tasks after the state flips, so wait for the player to follow.
+      await still.waitForFunction(() => document.querySelector('.hero-video').dataset.state === 'playing')
+      await video.click({position: {x: 30, y: 80}})
       assert.ok(await video.evaluate(video => video.paused), path)
-      await clip.locator('.clip-start').waitFor({state: 'visible', timeout: 5000})
+      await still.waitForFunction(() => document.querySelector('.hero-video').dataset.state === 'paused')
+      assert.ok(await clip.locator('.player-big').isVisible(), path)
       await still.context().close()
+    }
+    // The player at phone and desktop width: click toggles, controls fade after 2 s and fit without overlapping.
+    for (const viewportWidth of [375, 1440]) {
+      const watch = await sitePage({viewport: {width: viewportWidth, height: 900}, isMobile: viewportWidth === 375, hasTouch: false})
+      // The watch posters keep their title clear: the disc sits below 70% of the frame, still a 44 px target.
+      const lowDisc = async (player, label) => {
+        const [frame, disc] = await Promise.all([player.boundingBox(), player.locator('.player-big').boundingBox()])
+        assert.ok(disc.y >= frame.y + frame.height * 0.7 && disc.y + disc.height <= frame.y + frame.height * 0.9, `${label} disc ${disc.y - frame.y}/${frame.height}`)
+        assert.ok(disc.width >= 44 && Math.abs(disc.x + disc.width / 2 - (frame.x + frame.width / 2)) < 1, `${label} disc centred and ≥44 px`)
+      }
+      const state = (selector, value) => watch.waitForFunction(([selector, value]) => document.querySelector(selector).dataset.state === value, [selector, value])
+      for (const path of ['/', '/zh']) {
+        await watch.goto(origin + path)
+        assert.equal(await watch.locator('video[controls]').count(), 0, `${path} ${viewportWidth} player removes native controls`)
+        if (viewportWidth === 375) {
+          // On phones the centre disc stays small enough to leave the poster readable, with a 44 px target.
+          const disc = await watch.locator('#voice .player-big').boundingBox()
+          assert.ok(disc.width >= 44 && disc.width <= 62 && Math.abs(disc.width - disc.height) < 1, `${path} centre disc ${disc.width}`)
+        }
+        const hero = watch.locator('.hero-video')
+        const video = hero.locator('video')
+        const opacity = locator => locator.evaluate(node => Number(getComputedStyle(node).opacity))
+        // Every control fades with a 250 ms opacity transition, so poll for its end value instead of sampling once.
+        const settle = (part, value, timeout = 5000) => hero.locator(part).evaluate((node, [value, timeout]) => new Promise((resolve, reject) => {
+          const start = performance.now()
+          const check = () => {
+            const now = Number(getComputedStyle(node).opacity)
+            if (now === value) return resolve(performance.now() - start)
+            if (performance.now() - start > timeout) return reject(new Error(`opacity ${now}, wanted ${value}`))
+            setTimeout(check, 20)
+          }
+          check()
+        }), [value, timeout])
+        await video.evaluate(video => (!video.paused && video.readyState >= 3) || new Promise(resolve => video.addEventListener('playing', resolve, {once: true})))
+        // The first click restarts the loop from the top with sound.
+        await video.evaluate(video => new Promise(resolve => video.currentTime > 0.3 ? resolve() : video.addEventListener('timeupdate', function wait() {
+          if (video.currentTime > 0.3) { video.removeEventListener('timeupdate', wait); resolve() }
+        })))
+        await video.click({position: {x: 30, y: 80}})
+        assert.ok(await video.evaluate(video => !video.paused && !video.muted && !video.loop && video.currentTime < 0.5), `${path} ${viewportWidth} hero restarts with sound`)
+        await video.click({position: {x: 30, y: 80}})
+        await state('.hero-video', 'paused')
+        assert.ok(await video.evaluate(video => video.paused), path)
+        for (const part of ['.player-corner', '.player-bar', '.player-big']) await settle(part, 1)
+        await video.click({position: {x: 30, y: 80}})
+        await state('.hero-video', 'playing')
+        assert.equal(await video.evaluate(video => video.paused), false, path)
+        // Controls fade about 2 s after the last pointer move and come back on the next one.
+        // Time the last pointer move inside the page, so a slow round trip cannot skew the 2 s window.
+        const box = await hero.boundingBox()
+        await watch.evaluate(() => {
+          window.lastMove = null
+          addEventListener('pointermove', () => { window.lastMove = performance.now() }, {capture: true})
+        })
+        await watch.mouse.move(box.x + box.width / 2, box.y + box.height / 3)
+        for (const part of ['.player-corner', '.player-bar']) await settle(part, 1)
+        await watch.waitForTimeout(1000)
+        const early = await hero.locator('.player-corner').evaluate(node => ({since: performance.now() - window.lastMove, opacity: Number(getComputedStyle(node).opacity)}))
+        assert.ok(await watch.evaluate(() => window.lastMove !== null), `${path} ${viewportWidth} pointer move reached the page`)
+        if (early.since < 1800) assert.equal(early.opacity, 1, `${path} ${viewportWidth} still visible ${Math.round(early.since)} ms after the move`)
+        for (const part of ['.player-corner', '.player-bar']) await settle(part, 0)
+        const faded = await watch.evaluate(() => performance.now() - window.lastMove)
+        assert.ok(faded >= 1900, `${path} ${viewportWidth} controls faded ${Math.round(faded)} ms after the move`)
+        await watch.mouse.move(box.x + box.width / 2 + 10, box.y + box.height / 3 + 10)
+        for (const part of ['.player-corner', '.player-bar']) await settle(part, 1)
+        // 44 px corner targets on phones (40 on desktop), apart from each other and from the bar's hit area.
+        const hit = viewportWidth === 375 ? 44 : 40
+        const [mute, full, bar] = await Promise.all(['.player-mute', '.player-full', '.player-bar'].map(name => hero.locator(name).boundingBox()))
+        for (const button of [mute, full]) assert.ok(button.width >= hit && button.height >= hit, `${path} ${viewportWidth} corner button size`)
+        const overlap = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+        assert.ok(!overlap(mute, full) && !overlap(mute, bar) && !overlap(full, bar), `${path} ${viewportWidth} no overlapping hit areas`)
+        assert.ok(bar.width >= box.width - 8 && bar.y + bar.height >= box.y + box.height - 3, `${path} ${viewportWidth} bar on the bottom edge`)
+        // Keyboard: K pauses, the arrows seek 5 s, M mutes; keyboard focus keeps the controls up.
+        await hero.focus()
+        await watch.keyboard.press('k')
+        await state('.hero-video', 'paused')
+        const before = await video.evaluate(video => video.currentTime)
+        await watch.keyboard.press('ArrowRight')
+        assert.ok(Math.abs(await video.evaluate(video => video.currentTime) - before - 5) < 0.6, `${path} ${viewportWidth} arrow seeks`)
+        await watch.keyboard.press('m')
+        assert.ok(await video.evaluate(video => video.muted), path)
+        await watch.keyboard.press('m')
+        // Scrubbing: a press on the bar jumps to that point.
+        await watch.mouse.click(bar.x + bar.width / 2, bar.y + bar.height - 4)
+        const half = await video.evaluate(video => video.currentTime / video.duration)
+        assert.ok(Math.abs(half - 0.5) < 0.05, `${path} ${viewportWidth} bar seeks (${half})`)
+        // The voice demo waits on its poster, then plays with sound and pauses the hero.
+        const voice = watch.locator('#voice .player')
+        await voice.scrollIntoViewIfNeeded()
+        assert.equal(await voice.getAttribute('data-state'), 'poster', path)
+        await lowDisc(voice, `${path} ${viewportWidth} voice`)
+        await voice.locator('.player-big').click()
+        await voice.locator('video').evaluate(video => (!video.paused && video.readyState >= 3) || new Promise(resolve => video.addEventListener('playing', resolve, {once: true})))
+        assert.ok(await voice.locator('video').evaluate(video => !video.paused && !video.muted), `${path} ${viewportWidth} voice plays with sound`)
+        await state('#voice .player', 'playing')
+        await voice.locator('video').click({position: {x: 30, y: 80}})
+        await state('#voice .player', 'paused')
+      }
+      // The guide's last step uses the same player.
+      for (const path of ['/guide', '/zh/guide']) {
+        await watch.goto(origin + path)
+        assert.equal(await watch.locator('video[controls]').count(), 0, path)
+        const step = watch.locator('#addon .player')
+        await step.scrollIntoViewIfNeeded()
+        await lowDisc(step, `${path} ${viewportWidth} step 5`)
+        assert.ok(await step.locator('.player-big').isVisible(), path)
+        await step.locator('.player-big').click()
+        await step.locator('video').evaluate(video => (!video.paused && video.readyState >= 3) || new Promise(resolve => video.addEventListener('playing', resolve, {once: true})))
+        assert.ok(await step.locator('video').evaluate(video => !video.paused && !video.muted), path)
+        // On the last frame the poster comes back with a replay button.
+        await step.locator('video').evaluate(video => { video.currentTime = video.duration - 0.2 })
+        await state('#addon .player', 'ended')
+        assert.equal(await step.locator('.player-big').getAttribute('aria-label'), path === '/guide' ? 'Replay video' : '重新播放')
+      }
+      await watch.context().close()
     }
     for (const viewportWidth of [375, 1440]) {
       const rendered = await sitePage({viewport: {width: viewportWidth, height: 820}, isMobile: viewportWidth === 375})
@@ -573,7 +699,7 @@ async function checkSetupInChrome() {
           assert.ok(insets.length >= 11 && insets.every(([left, right]) => left >= 16 && right >= 16), `${path} addon side padding`)
         }
         if (path === '/' || path === '/zh') {
-          const video = await rendered.locator('#voice video').boundingBox()
+          const video = await rendered.locator('#voice .player').boundingBox()
           assert.ok(Math.abs(video.width * 4 / 3 - video.height) < 1, path)
           await rendered.locator('#voice a').click()
           assert.ok(await rendered.locator('#app-chatgpt').isChecked(), path)
@@ -593,7 +719,10 @@ async function checkSetupInChrome() {
         await rendered.locator('label[for="app-claude"]').click()
         const claudePanel = rendered.locator('.p-claude')
         const claudeButton = claudePanel.getByRole('link', {name: /Open Claude|打开 Claude/})
-        assert.ok(await claudeButton.isVisible(), path)
+        // The tab swap is a CSS :checked rule; wait for it rather than sampling once, and name the tab if it is wrong.
+        await claudeButton.waitFor({state: 'visible', timeout: 5000}).catch(async () => {
+          assert.fail(`${path} ${viewportWidth}: Claude panel hidden, checked tab ${await rendered.evaluate(() => document.querySelector('input[name="app"]:checked')?.id)}, scrollY ${await rendered.evaluate(() => scrollY)}`)
+        })
         assert.equal(await claudeButton.getAttribute('href'), claudeUrl, path)
         assert.match(await claudePanel.textContent(), /Continue.*Connect/s, path)
         assert.ok(await appTabs.locator('label').evaluateAll((labels, hit) =>

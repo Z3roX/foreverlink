@@ -1,4 +1,5 @@
 // Web setup follows the cloud consent and local helper labels.
+import {player} from './player.mjs'
 export const macCommand = 'curl -fsSL https://wowforeverlink.com/mac | bash'
 
 const copyLabels = {
@@ -336,7 +337,7 @@ export function addonFlow(lang, {home, downloads, glyphs, sites, releases, label
     ${disclosure(a.manual, a.manualLines(releases))}
   </div>`
   const scene = (id, href, mac) => `<a class="addon-scene" href="${href}" tabindex="-1" aria-hidden="true"><span class="scene scene-${id}"><img src="/guide/${id}-${lang}.webp"${mac ? ` data-mac="/guide/mac1-${lang}.webp"` : ''} width="1024" height="512" alt="" loading="lazy"></span></a>`
-  const voice = `<a class="addon-voice" href="${home}" tabindex="-1" aria-hidden="true"><img src="/media/hero-voice-${lang}.webp" width="720" height="960" alt="" loading="lazy"><span class="addon-play"><svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M8 5.5v13a1 1 0 0 0 1.5.86l10.6-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5Z"/></svg></span></a>`
+  const voice = player(lang, {cls: 'addon-voice'})
   return `<section class="guide-step addon-flow" id="addon">
     <div class="addon-head"><h2>${a.title}</h2><p>${a.line}</p></div>
     ${block({title: a.get, line: a.getLine, aside: get, visual: siteCard})}

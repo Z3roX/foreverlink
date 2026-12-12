@@ -129,27 +129,60 @@ h1 { margin: 0; font: 700 clamp(2rem, 4.2vw, 3.75rem)/1.08 var(--display); lette
 .btn:active, .top nav a:active, .tablist label:active, .more-line summary:active { scale: .96; }
 
 /* Shared brass frame */
-.hero-video, .journey a, .card, .shot, .picker, .screens, .addon-scene, .addon-voice {
+.journey a, .card, .shot, .picker, .screens, .addon-scene {
   border: 2px solid transparent; border-radius: 8px;
   background: var(--leather) padding-box, var(--brass) border-box;
   box-shadow: inset 0 0 0 2px #110d08, inset 0 0 0 3px #ffe2a422, 0 2px 2px #000a, 0 12px 30px -12px #000b;
 }
-/* The clip keeps its 3:4 box from the first paint: poster first, then the muted loop. */
-.hero-video { position: relative; justify-self: end; width: min(100%, 27rem); margin: 0; aspect-ratio: 3 / 4; overflow: hidden; background: var(--well) padding-box, var(--brass) border-box; box-shadow: var(--glow); }
-.hero-video video { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 6px; background: var(--well); }
-.hero-video [hidden] { display: none; }
-.clip-controls { position: absolute; right: 10px; bottom: 10px; display: flex; gap: 8px; }
-.hero-video button { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; cursor: pointer; color: var(--gold-hi); background: rgba(12,10,8,.74); box-shadow: 0 0 0 1px var(--edge), 0 4px 12px rgba(0,0,0,.45); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); transition-property: scale, background-color, color; transition-duration: .15s; }
-.hero-video button:hover { color: #fff4d9; background: rgba(12,10,8,.9); }
-.hero-video button:active { scale: .94; }
-.hero-video button svg { width: 20px; height: 20px; }
-.clip-play svg:last-child, .clip-play.paused svg:first-child { display: none; }
-.clip-play.paused svg:last-child { display: block; }
-.clip-sound .off, .clip-sound.muted .on { display: none; }
-.clip-sound.muted .off { display: inline; }
-.hero-video .clip-start { position: absolute; inset: 0; margin: auto; width: 76px; height: 76px; color: #1d1408; background: linear-gradient(180deg, var(--gold-hi), var(--gold) 55%, var(--gold-lo)); box-shadow: 0 0 0 1px rgba(60,40,10,.9), 0 12px 32px -6px rgba(0,0,0,.7); }
-.hero-video .clip-start:hover { color: #1d1408; background: linear-gradient(180deg, #fff0c4, var(--gold-hi) 55%, var(--gold)); }
-.hero-video .clip-start svg { width: 32px; height: 32px; margin-left: 4px; }
+/* Video player: a brass frame (outer 8 = inner 6 + 2 padding), the picture, one centre button,
+   a thin progress bar and two corner buttons. Controls fade with opacity only. */
+.player { --bar: 22px; position: relative; margin: 0; padding: 2px; aspect-ratio: 3 / 4; border-radius: 8px; background: var(--brass);
+  box-shadow: 0 0 0 1px oklch(0.82 0.1 80 / .3), 0 1px 2px oklch(0 0 0 / .5), 0 12px 24px -8px oklch(0 0 0 / .6), 0 30px 60px -20px oklch(0 0 0 / .8), 0 0 80px -20px oklch(0.82 0.1 80 / .3); }
+.player:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+.player [hidden] { display: none; }
+.player-screen { position: relative; height: 100%; overflow: hidden; border-radius: 6px; background: var(--well) center / cover no-repeat; }
+.player video { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; outline: 1px solid oklch(1 0 0 / .1); outline-offset: -1px; background: var(--well); cursor: pointer; transition: opacity .3s var(--ease); }
+.player[data-state="ended"] video { opacity: 0; }
+.player:not(.ready) :is(.player-big, .player-ui) { display: none; }
+.player button { display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; cursor: pointer; -webkit-tap-highlight-color: transparent;
+  transition-property: scale, opacity, background-color, color; transition-duration: .15s, .25s, .15s, .15s; transition-timing-function: var(--ease); }
+.player button:active { scale: .96; }
+.player button:focus-visible, .player-bar:focus-visible { outline: 2px solid var(--gold-hi); outline-offset: 2px; }
+.player-big { position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: clamp(56px, 22%, 76px); aspect-ratio: 1; color: #1d1408;
+  background: linear-gradient(180deg, var(--gold-hi), var(--gold) 55%, var(--gold-lo));
+  box-shadow: inset 0 1px 0 oklch(1 0 0 / .5), 0 0 0 1px oklch(0 0 0 / .35), 0 2px 4px oklch(0 0 0 / .3), 0 12px 32px -6px oklch(0 0 0 / .6); }
+.player-big:hover { background: linear-gradient(180deg, #fff0c4, var(--gold-hi) 55%, var(--gold)); }
+.player-big svg { width: 44%; height: 44%; }
+.player-big .icon-a { translate: 8% 0; }
+@media (max-width: 600px) { .player-big { width: 60px; } }
+/* On the watch posters the centre holds the title, so the disc waits in the empty band under the caption line,
+   between the coins and boots icons. Paused mid-play it returns to the centre of the frame. */
+.player[data-mode="watch"]:is([data-state="poster"], [data-state="ended"]) .player-big { top: 80%; }
+.addon-voice .player-big { width: 48px; }
+.player[data-state="playing"] .player-big { opacity: 0; pointer-events: none; }
+.swap { display: grid; place-items: center; width: 100%; height: 100%; }
+.swap > svg { grid-area: 1 / 1; transition-property: opacity, scale, filter; transition-duration: .3s; transition-timing-function: cubic-bezier(.2,0,0,1); }
+.swap > .icon-b, :is(.player[data-state="ended"] .player-big, .player[data-muted] .player-mute, .player[data-fullscreen] .player-full) .icon-a { opacity: 0; scale: .25; filter: blur(4px); }
+:is(.player[data-state="ended"] .player-big, .player[data-muted] .player-mute, .player[data-fullscreen] .player-full) .icon-b { opacity: 1; scale: 1; filter: blur(0); }
+.player-ui { transition: opacity .25s var(--ease); }
+.player:is([data-state="poster"], [data-state="ended"]) .player-ui,
+.player.idle:not(:focus-visible, :has(:focus-visible)) .player-ui { opacity: 0; pointer-events: none; }
+.player.idle:not(:focus-visible, :has(:focus-visible)) video { cursor: none; }
+/* The bar's hit area runs the full width of the bottom edge; the corner buttons sit above it. */
+.player-bar { position: absolute; left: 0; right: 0; bottom: 0; height: var(--bar); cursor: pointer; touch-action: none; }
+.player-bar:focus-visible { outline-offset: -2px; }
+.player-track { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: oklch(1 0 0 / .25); transform-origin: bottom; transition: scale .15s var(--ease); }
+.player-bar:is(:hover, .dragging, :focus-visible) .player-track { scale: 1 1.5; }
+.player-fill { position: absolute; inset: 0; background: var(--gold); transform-origin: left; transform: scaleX(var(--p, 0)); }
+.player-corner { position: absolute; right: 8px; bottom: calc(var(--bar) + 4px); display: flex; gap: 8px; }
+.player-corner button { width: var(--hit); height: var(--hit); color: #fff4d9; background: oklch(0.16 0.01 70 / .6); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+  box-shadow: 0 0 0 1px oklch(1 0 0 / .1), 0 1px 2px oklch(0 0 0 / .3), 0 4px 12px -2px oklch(0 0 0 / .45); }
+.player-corner button:hover { background: oklch(0.16 0.01 70 / .85); }
+.player-corner svg { width: 20px; height: 20px; }
+.player:fullscreen { padding: 0; border-radius: 0; background: #000; box-shadow: none; }
+.player:fullscreen .player-screen { border-radius: 0; background-color: #000; background-size: contain; }
+.player:fullscreen video { object-fit: contain; outline: 0; background: #000; }
+.hero-video { justify-self: end; width: min(100%, 27rem); }
 
 /* Quest strip */
 .journey { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(16px, 2vw, 32px); position: relative; margin-top: -40px; }
@@ -196,7 +229,7 @@ section { padding: 72px 0 0; }
 .voice .block-text { align-self: end; }
 .voice .block-title span { white-space: nowrap; }
 .voice .block-title { line-height: 1.25; }
-.voice video { grid-area: 1 / 2 / 3; width: 100%; height: auto; aspect-ratio: 3 / 4; border: 0; box-shadow: var(--glow); background: var(--well); }
+.voice .player { grid-area: 1 / 2 / 3; width: 100%; }
 .voice-steps { align-self: start; text-wrap: pretty; }
 .p-chatgpt .more-line { margin-top: 12px; }
 /* The sample answer sits in the middle of its picture: show just the card. */
@@ -367,10 +400,7 @@ footer p { color: var(--mute); font-size: .8125rem; }
 .addon-chat { width: min(100%, 22rem); padding: 8px 12px; border-radius: 4px; font: 600 .9375rem/1.4 var(--mono); color: #fff; background: rgba(0,0,0,.55); box-shadow: inset 0 0 0 1px rgba(240,220,180,.18); }
 .addon-chat::before { content: "> "; color: var(--gold); }
 .addon-scene { display: block; width: min(100%, 30rem); margin-inline: auto; padding: 7px; }
-.addon-voice { position: relative; display: block; width: min(100%, 15rem); margin-inline: auto; }
-.addon-voice img { display: block; width: 100%; height: auto; border-radius: 6px; }
-.addon-play { position: absolute; inset: auto 0 14%; margin: auto; display: grid; place-items: center; width: 60px; height: 60px; border-radius: 50%; color: #1d1408; background: linear-gradient(180deg, var(--gold-hi), var(--gold) 55%, var(--gold-lo)); box-shadow: 0 10px 28px -6px rgba(0,0,0,.8); }
-.addon-play svg { margin-left: 3px; }
+.addon-voice { width: min(100%, 15rem); margin-inline: auto; }
 
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { transition: none !important; animation: none !important; } }
 /* Give each screenshot at least a full phone column before switching to three across. */
@@ -386,7 +416,7 @@ footer p { color: var(--mute); font-size: .8125rem; }
   .hero .wrap { min-height: 460px; grid-template-columns: 1fr 1fr; }
   .block { grid-template-columns: minmax(0, 1fr); gap: 20px; padding: 28px 0; }
   .voice { max-width: 30rem; padding: 0; }
-  .voice video { grid-area: auto; max-width: 23rem; justify-self: center; }
+  .voice .player { grid-area: auto; max-width: 23rem; justify-self: center; }
   .picker { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .picker:has(> label:nth-child(7)) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 }
