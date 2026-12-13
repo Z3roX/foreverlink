@@ -211,9 +211,9 @@ export function buildToolResult(out, evidence, offset = 0, card = null, replacer
     const start = offset ?? 0
     const page = (end, why) => ({src: 'ForeverLink/response budget', as_of: evidence.as_of, truncated: true, offset: start,
       ...(end < plans.length ? {nextOffset: end} : {}), why})
-    const buildPage = count => {
+    const buildPage = (count, list = plans) => {
       const end = start + count
-      const selected = craftPageReferences(plans.slice(start, end), referenceLookup(craft.referencePrices, craft.now))
+      const selected = craftPageReferences(list.slice(start, end), referenceLookup(craft.referencePrices, craft.now))
       const reference = selected.regionReference
       const observations = reference ? [{src: REFERENCE_SOURCE, as_of: reference.as_of}, ...evidence.observations] : evidence.observations
       const stamp = {...evidence, observations}
@@ -236,6 +236,21 @@ export function buildToolResult(out, evidence, offset = 0, card = null, replacer
       } else high = count - 1
     }
     if (best) return best
+    // One recipe with a deep tree can exceed the budget on its own. Keep the recommendation
+    // (shoppingList, decisions, craftSteps) and drop the bulkiest detail before giving up.
+    const slim = [
+      plan => { const {rawMaterials, ...rest} = plan; return rest },
+      plan => ({...plan, reagents: plan.reagents?.map(({auction, have, ...row}) => row)}),
+      plan => { const {warnings, stalePrices, product: {auction, neutralAuction, sellThrough, ...product}, ...rest} = plan; return {...rest, product} },
+    ]
+    let reduced = plans[start]
+    for (const step of slim) {
+      reduced = step(reduced)
+      const trimmed = plans.slice()
+      trimmed[start] = {...reduced, trimmed: 'Detail fields were removed to fit the response budget. shoppingList and decisions are complete.'}
+      const result = buildPage(1, trimmed)
+      if (fits(result)) return result
+    }
     const {recipe, recipeId, product} = plans[start]
     return finish(withEvidence({...normalized, status: 'truncated', plans: [],
       oversizedRecipe: {recipe, recipeId, item: product.item, src: normalized.src, as_of: plans[start].as_of},

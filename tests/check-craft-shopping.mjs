@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import {test} from 'node:test'
 import {liveQuery} from '../server/live-tools.mjs'
 import {assembleState} from '../server/mcp-core.mjs'
 import {dispatchMcp} from '../server/worker.mjs'
@@ -106,3 +107,18 @@ if (process.argv.includes('--example')) console.log(JSON.stringify({
   decisions: example.decisions, craftSteps: example.craftSteps, leftovers: example.leftovers,
 }, null, 2))
 else console.log('Craft shopping compares branches with shared stock, yields and auction depth.')
+
+test('an oversized single craft plan keeps its shopping list instead of returning no plan', async () => {
+  const {buildToolResult} = await import('../server/evidence.mjs')
+  const evidence = {src: 'fixture', as_of: null, observations: []}
+  const bulk = Array.from({length: 400}, (_, i) => ({item: 1000 + i, name: 'Synthetic reagent ' + i, need: 1,
+    auction: {copper: i, depth: Array.from({length: 10}, (_, j) => [i + j, j])}, have: {total: 0, bags: 0, bank: 0, mail: 0}}))
+  const plan = {recipe: 'Synthetic Shaker', recipeId: 1, as_of: null, product: {item: 9, name: 'Synthetic Shaker'},
+    reagents: bulk.slice(0, 6), rawMaterials: bulk, shoppingList: {totalCopper: 123, items: [{item: 1000, quantity: 2, totalCopper: 123}]},
+    decisions: [{item: 1000, chosen: 'auction', savingCopper: 5}]}
+  const {structuredContent} = buildToolResult({plans: [plan]}, evidence, 0, null, undefined, {craft: {now: 0}})
+  assert.equal(structuredContent.plans.length, 1)
+  assert.equal(structuredContent.plans[0].shoppingList.totalCopper, 123)
+  assert.equal(structuredContent.plans[0].rawMaterials, undefined)
+  assert.match(structuredContent.plans[0].trimmed, /shoppingList/)
+})
