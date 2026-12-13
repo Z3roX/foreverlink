@@ -15,6 +15,8 @@ export {LiveState} from '../server/live-do.mjs'
 export {CloudRegistry} from './registry.mjs'
 export {CloudUsage} from './usage.mjs'
 import {clientFamily} from '../server/usage-metrics.mjs'
+import {auctionCoordinator, publicAuctionsEnabled} from './public-auctions.mjs'
+export {PublicAuctionMarket} from './public-auctions.mjs'
 
 const clientMethods = ['none', 'client_secret_basic', 'client_secret_post']
 const pageHeaders = {
@@ -991,10 +993,15 @@ async function edgeAllow(req, env, path) {
 }
 
 export default {
-  scheduled(_event, env, ctx) {
+  scheduled(event, env, ctx) {
     ctx.waitUntil(registry(env).runCron().then(cron => {
       console.log({route: 'cron', outcome: cron === 'stale' ? 'error' : 'success', version: version(env), cron})
     }, () => console.log({route: 'cron', outcome: 'error', version: version(env), cron: 'failed'})))
+    if (publicAuctionsEnabled(env)) {
+      ctx.waitUntil(auctionCoordinator(env).runCron(event.scheduledTime).then(
+        counts => console.log({route: 'public-auctions-cron', ...counts}),
+        () => console.log({route: 'public-auctions-cron', failed: 1})))
+    }
   },
 
   async fetch(req, env) {

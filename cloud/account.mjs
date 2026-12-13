@@ -7,6 +7,8 @@ import {background, clientFamily, startMetric} from '../server/usage-metrics.mjs
 import {reserveFeedback} from '../server/usage-store.mjs'
 import {usageWriter} from './usage.mjs'
 import {needsLivePull} from './live-pull.mjs'
+import {auctionCoordinator, publicAuctionsEnabled} from './public-auctions.mjs'
+import {auctionSlot, detectAuctionHouse} from '../server/public-auctions.mjs'
 import {accessLifetime, armoryTTL, boundedBody, browserTTL, byteLimit, codeTTL, day, decodeUpload, digest, exemptAccounts, InputError, json, empty, fail, idleTTL, idleLiveInterval, liveInterval, noStore, onboardingTTL, pairLimit, pairTTL,
   pairUses, pairWindow, protocolLimit, random, rateLimited, refreshRetryTTL, refreshTTL, registry, signingKeys, questionLimit, uploadLimit, reviewOnly, scope, socketLiveLimit, uploads} from './protocol.mjs'
 
@@ -119,8 +121,44 @@ export class CloudAccount extends DurableObject {
 
   get #kv() { return this.ctx.storage.kv }
 
-  // Only the shared region reference prices reach the account's state; it has no other bindings.
-  #live() { return this.#state ??= new LiveState(this.ctx, {hosted: true, discardIdentifiers, referencePrices: region => registry(this.env).referencePrices(region)}) }
+  #live() {
+    return this.#state ??= new LiveState(this.ctx, {
+      hosted: true, discardIdentifiers, referencePrices: region => registry(this.env).referencePrices(region),
+      ...(publicAuctionsEnabled(this.env) ? {publicMarket: request => this.#publicMarket(request)} : {}),
+    })
+  }
+
+  async #publicMarket(request) {
+    const pending = this.#readPublicMarket(request).catch(() => [])
+    this.ctx.waitUntil(pending)
+    let timer
+    try {
+      return await Promise.race([pending, new Promise(resolve => { timer = setTimeout(() => resolve([]), 750) })])
+    } finally { clearTimeout(timer) }
+  }
+
+  async #readPublicMarket({keys, items, days, owner, scans}) {
+    const market = auctionCoordinator(this.env)
+    const selected = await Promise.all(keys.map(async fallback => {
+      const {house} = auctionSlot(fallback)
+      const key = 'public-auction-selection:' + owner + ':' + fallback
+      let stored = owner ? this.#kv.get(key) : null
+      const scan = scans[house]
+      if (owner && scan && !(stored?.evaluatedAt >= scan.at)) {
+        // Keep the player's prices on their account. The shared reader only receives item IDs.
+        const candidates = await market.candidates(fallback, scan.prices.map(([item]) => item), scan.at).catch(() => null)
+        stored = this.#kv.get(key)
+        if (candidates && !(stored?.evaluatedAt >= scan.at)) {
+          const detected = detectAuctionHouse(scan, candidates)
+          stored = {detected: detected ?? stored?.detected ?? null, evaluatedAt: scan.at}
+          this.#kv.put(key, stored)
+        }
+      }
+      return {key: stored?.detected ?? fallback, selection: stored?.detected ? 'detected from your scan' : 'assumed'}
+    }))
+    const quotes = await market.market(selected.map(row => row.key), items, days)
+    return quotes.map(row => ({...row, selection: selected.find(choice => choice.key === row.key)?.selection ?? 'assumed'}))
+  }
 
   #account() {
     const data = this.#kv.get('account')

@@ -151,9 +151,11 @@ export function renderCloudConfig(accountId, env = process.env, staging = false)
       {name: 'ACCOUNTS', class_name: 'CloudAccount'},
       {name: 'REGISTRY', class_name: 'CloudRegistry'},
       {name: 'USAGE', class_name: 'CloudUsage'},
+      {name: 'PUBLIC_AUCTIONS', class_name: 'PublicAuctionMarket'},
     ]},
     migrations: [{tag: 'v1', new_sqlite_classes: ['CloudAccount', 'CloudRegistry']},
-      {tag: 'v2-usage', new_sqlite_classes: ['CloudUsage']}],
+      {tag: 'v2-usage', new_sqlite_classes: ['CloudUsage']},
+      {tag: 'v3-public-auctions', new_sqlite_classes: ['PublicAuctionMarket']}],
     triggers: {crons: ['17 * * * *']},
   }, null, 2) + '\n'
 }

@@ -116,7 +116,7 @@ function pickCharacter(live, args, snapshot) {
 }
 
 // Live ForeverLink recipes per profession, else the newer DungeonsForeverProf capture from SavedVariables.
-function recipeSets(c, snapChar) {
+export function recipeSets(c, snapChar) {
   const sets = {}
   for (const [prof, r] of Object.entries(c?.recipes || {})) sets[canonProf(prof)] = {...r, source: r.source || 'general.log'}
   for (const p of Object.values(snapChar?.savedRecipes?.professions || {})) {
@@ -343,7 +343,7 @@ const today = now => iso(dayOf(now) * DAY)?.slice(0, 10)
 const fullSource = 'DungeonsForeverProf full scan'
 const unknownHouse = 'house-unknown'
 
-function fullScan(c, snapshot, snapChar, house) {
+export function fullScan(c, snapshot, snapChar, house) {
   const key = house === 'neutral' ? 'ahScanNeutral' : 'ahScan'
   const saved = snapshot?.auctionScans?.[snapChar?.auctionMarket]?.[house] ?? snapChar?.savedRecipes?.[key]
   const live = c?.sections?.[key]?.data

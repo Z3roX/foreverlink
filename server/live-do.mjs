@@ -9,6 +9,8 @@ import {primeGearIndex} from './gear-tools.mjs'
 import {ArmoryCache, loadArmory, migrateArmoryRecord} from './armory.mjs'
 import {COMBAT_RECORD_BYTES, RAID_RECORD_BYTES, combatRecord, projectMarket, raidRecord} from './live-schema.mjs'
 import {REFERENCE_OBJECT, cachedReference, needsReference, referenceRegion, refreshReferencePrices} from './reference-prices.mjs'
+import {publicAuctionTools} from './public-auctions.mjs'
+import {withPublicMarket} from './public-market-results.mjs'
 import {reserveFeedback, UsageStore} from './usage-store.mjs'
 import {accountHash, background, utcDay} from './usage-metrics.mjs'
 
@@ -288,9 +290,12 @@ export class LiveState extends DurableObject {
     // Cloud accounts pass their own reader; a self-hosted Worker reads its shared reference object.
     const loadReference = this.env.referencePrices ?? (this.env.LIVE
       ? region => this.env.LIVE.get(this.env.LIVE.idFromName(REFERENCE_OBJECT)).referencePrices(region) : null)
+    const loadPublic = publicAuctionTools.has(name) ? this.env.publicMarket : null
+    const savedArmory = (needsReference.has(name) && loadReference) || loadPublic
+      ? JSON.parse(this.read('a*') ?? 'null') : null
     let referencePrices = null
     if (needsReference.has(name) && loadReference) {
-      const region = referenceRegion(snapshot?.region, state?.region, JSON.parse(this.read('a*') ?? 'null')?.link?.region)
+      const region = referenceRegion(snapshot?.region, state?.region, savedArmory?.link?.region)
       referencePrices = {region, doc: await cachedReference(region, loadReference)}
     }
     const input = assembleState(snapshot, state, db, {
@@ -301,7 +306,9 @@ export class LiveState extends DurableObject {
       raid: name === 'raid_combat' ? this.getRaid(owner, args.encounter) : null,
       histories: name === 'whoami' ? this.historyStatus(owner) : null,
     })
-    return callTool(name, args, input, undefined, {renderCard, replacer: this.env.discardIdentifiers})
+    const result = callTool(name, args, input, undefined, {renderCard, replacer: this.env.discardIdentifiers})
+    if (!loadPublic) return result
+    return withPublicMarket(result, name, args, input, savedArmory, loadPublic).catch(() => result)
   }
 
   captureAge() {

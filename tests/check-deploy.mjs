@@ -48,6 +48,8 @@ assert.deepEqual(cloud.routes, [{pattern: 'cloud.example.org', custom_domain: tr
 assert.deepEqual(cloud.secrets.required, ['CLOUD_SIGNING_KEY'])
 assert.deepEqual(cloud.migrations[0].new_sqlite_classes, ['CloudAccount', 'CloudRegistry'])
 assert.deepEqual(cloud.migrations[1].new_sqlite_classes, ['CloudUsage'])
+assert.deepEqual(cloud.migrations[2].new_sqlite_classes, ['PublicAuctionMarket'])
+assert.ok(cloud.durable_objects.bindings.some(binding => binding.name === 'PUBLIC_AUCTIONS' && binding.class_name === 'PublicAuctionMarket'))
 assert.ok(cloud.durable_objects.bindings.some(binding => binding.name === 'USAGE' && binding.class_name === 'CloudUsage'))
 assert.equal(cloud.vars.CLOUD_ORIGIN, 'https://cloud.example.org')
 assert.equal(cloud.vars.CLOUD_ENABLED, '1')
