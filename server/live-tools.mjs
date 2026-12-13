@@ -13,6 +13,15 @@ const STALE_PRICE_DAYS = 3
 const HEARTBEAT_OK = 150 // live.py heartbeats every 60 s
 const ADDON_OK = 330 // ForeverLink beats every 120 s while the game runs
 
+// ForeverLink.lua fullSync reads these on PLAYER_ENTERING_WORLD. These are the ongoing rereads.
+// PLAYER_MONEY refreshes cash in bags. The player record misses money and subzone changes.
+const EVENT_DRIVEN_SECTIONS = {
+  stats: ['UNIT_AURA (player)', 'UNIT_INVENTORY_CHANGED (player)', 'PLAYER_EQUIPMENT_CHANGED', 'PLAYER_REGEN_ENABLED'],
+  auras: ['UNIT_AURA (player)', 'PLAYER_REGEN_ENABLED'],
+  equip: ['UNIT_INVENTORY_CHANGED (player)', 'PLAYER_EQUIPMENT_CHANGED', 'UPDATE_INVENTORY_DURABILITY'],
+  bags: ['UNIT_INVENTORY_CHANGED (player)', 'PLAYER_EQUIPMENT_CHANGED', 'BAG_UPDATE_DELAYED', 'PLAYER_MONEY'],
+}
+
 const props = {
   id: {type: 'string', description: 'Character id from summary. Omit for the character currently or last played.'},
   lang: {type: 'string', enum: ['zh', 'en'], description: 'Name language. Defaults to English. zh gives Chinese names where available.'},
@@ -79,6 +88,19 @@ export const liveToolNames = new Set(liveTools.map(t => t.name))
 const iso = t => Number.isFinite(t) && t > 0 && t < 1e11 ? new Date(t * 1000).toISOString() : null
 const age = (t, now) => Number.isFinite(t) && t > 0 && t <= now ? Math.round(now - t) : null
 
+export function sectionFreshness(c, kind, confirmedAt) {
+  const sec = c?.sections?.[kind]
+  if (!sec || !Object.hasOwn(EVENT_DRIVEN_SECTIONS, kind)) return {}
+  const at = sec.eventTime || sec.lineTime
+  const lastChangedAt = iso(at)
+  if (!confirmedAt || !lastChangedAt || lastChangedAt > confirmedAt ||
+      sec.source === 'savedvariables' || c.unavailable?.[kind]?.eventTime >= at) {
+    return {state: 'as_of', lastChangedAt}
+  }
+  return {state: 'current', lastChangedAt, confirmedAt,
+    explain: `unchanged since ${lastChangedAt}, confirmed current at ${confirmedAt}`}
+}
+
 // Without a live current character, fall back to the saved character whose recipes were seen last, then the highest level.
 export function defaultCharacter(live, snapshot) {
   if (live?.currentCharacter) return live.currentCharacter
@@ -123,6 +145,7 @@ export function feedStatus(live, c, now) {
   const companionVersion = companionReleaseVersion(hb?.companionVersion) ?? null
   const hbAge = age(hb?.at, now)
   const addonAge = age(lastAddonRecord(c), now)
+  const captureAge = age(live.updatedAt, now)
   let status, explain
   if (hbAge !== null && hbAge > HEARTBEAT_OK && hb.gameRunning === false) {
     // The companion's last report said the game had closed. Cloud uploads stop then to save quota, so the
@@ -135,8 +158,7 @@ export function feedStatus(live, c, now) {
   } else if (hbAge > HEARTBEAT_OK) {
     // Cloud captures can age while the companion is healthy because it uploads on demand.
     status = 'capture_stale'
-    const captureAge = age(live.updatedAt, now) ?? hbAge
-    explain = `The last capture is ${captureAge} s old and the latest companion heartbeat is ${hbAge} s old. The companion uploads on demand, so an aging capture is expected while nothing changes in game. Answer from this capture and state its age instead of describing a lost link.`
+    explain = `The last capture is ${captureAge ?? hbAge} s old and the latest companion heartbeat is ${hbAge} s old. The companion uploads on demand, so an aging capture is expected while nothing changes in game. Answer from this capture and state its age instead of describing a lost link.`
   } else if (hb.gameRunning === false) {
     status = 'game_closed'
     explain = 'The game is not running. Data is from the last play session.'
@@ -149,10 +171,20 @@ export function feedStatus(live, c, now) {
     status = 'live'
     explain = 'Game, addon and companion are all reporting.'
   }
+  // A successful pull arrives through the same capture path and advances updatedAt.
+  const captureIsCurrent = captureAge !== null && now - live.updatedAt <= HEARTBEAT_OK
+  const confirmedAt = status === 'live' && now - hb.at <= HEARTBEAT_OK && captureIsCurrent ? iso(live.updatedAt) : null
+  if (confirmedAt) {
+    for (const kind of Object.keys(EVENT_DRIVEN_SECTIONS)) {
+      const section = sectionFreshness(c, kind, confirmedAt)
+      if (section.explain) explain += ` ${kind}: ${section.explain}.`
+    }
+  }
   if (!companionVersion || companionVersion.localeCompare(helperRelease.version, 'en', {numeric: true}) < 0) {
     explain += ' Suggest downloading the latest ForeverLink helper from https://wowforeverlink.com.'
   }
-  return {status, explain, companionVersion, companionHeartbeatAgeSeconds: hbAge, addonLastRecordAgeSeconds: addonAge, uploadedAt: iso(live.updatedAt)}
+  return {status, explain, companionVersion, companionHeartbeatAgeSeconds: hbAge, addonLastRecordAgeSeconds: addonAge,
+    uploadedAt: iso(live.updatedAt), ...(confirmedAt ? {confirmedAt} : {})}
 }
 
 function sectionMeta(sec, now) {
@@ -209,7 +241,7 @@ export function characterState(live, id, now = Date.now() / 1000, includeLoadout
     if (unavailable && unavailable.eventTime >= (sec?.eventTime ?? 0)) {
       out[kind] = {...missing(c, kind), ...sectionMeta(unavailable, now)}
     } else if (sec) {
-      out[kind] = {...sec.data, ...sectionMeta(sec, now)}
+      out[kind] = {...sec.data, ...sectionMeta(sec, now), ...sectionFreshness(c, kind, out.feed.confirmedAt)}
       if (kind === 'pet' && sec.data?.lastSeen && typeof sec.data.lastSeen === 'object') {
         const seen = sec.data.lastSeen
         out.pet.lastSeen = {...seen, seenAt: iso(seen.seenAt), ageSeconds: age(seen.seenAt, now)}
@@ -240,7 +272,7 @@ export function characterState(live, id, now = Date.now() / 1000, includeLoadout
     }))
   }
   const bags = c.sections?.bags
-  if (bags?.data?.ammo) out.ammo = {...bags.data.ammo, ...sectionMeta(bags, now)}
+  if (bags?.data?.ammo) out.ammo = {...bags.data.ammo, ...sectionMeta(bags, now), ...sectionFreshness(c, 'bags', out.feed.confirmedAt)}
   return out
 }
 
@@ -256,11 +288,11 @@ export function characterCashObservation(snapshot, char, c) {
     [char?.copper, snapshot?.savedUTC?.[char?.id.split('-')[0] + '-BagBrother'], 'SavedVariables:BagBrother'],
     ...['bags', 'player'].map(k => {
       const section = c?.sections?.[k]
-      return [section?.data?.money, iso(section?.eventTime), (section?.source || 'ForeverLink') + '/' + k]
+      return [section?.data?.money, iso(section?.eventTime), (section?.source || 'ForeverLink') + '/' + k, k]
     }),
   ].filter(([v]) => Number.isSafeInteger(v) && v >= 0).sort((a, b) => compareInstants(b[1], a[1]))
-  const [cash, asOf, source] = sources[0] ?? []
-  return [cash ?? null, asOf ?? null, source ?? null]
+  const [cash, asOf, source, kind] = sources[0] ?? []
+  return [cash ?? null, asOf ?? null, source ?? null, kind]
 }
 
 export function characterCash(snapshot, char, c) {
@@ -981,7 +1013,7 @@ function reputation(live, snapshot, args, now, db) {
     ...(sec.data.collapsed?.length ? {collapsedGroups: sec.data.collapsed.map(groupName), note: 'Factions inside these groups are hidden because the group is collapsed in the reputation panel; expand it in game to include them.'} : {})}
 }
 
-export function inventoryCapture(snapshot, snapChar, liveChar, kind, now) {
+export function inventoryCapture(snapshot, snapChar, liveChar, kind, now, confirmedAt) {
   const sec = liveChar?.sections?.[kind]
   const saved = snapChar?.[kind]
   const savedAt = saved ? snapshot?.savedUTC?.[snapChar.id.split('-')[0] + '-BagBrother'] ?? null : null
@@ -1002,8 +1034,12 @@ export function inventoryCapture(snapshot, snapChar, liveChar, kind, now) {
   const meta = useLive
     ? {...sectionMeta(sec, now), src: (sec.source || 'ForeverLink') + '/' + kind, as_of: eventTime}
     : {source: 'savedvariables:BagBrother', savedAt, src: 'SavedVariables:BagBrother/' + kind, as_of: savedAt}
-  return {counts, meta}
+  const freshness = useLive ? sectionFreshness(liveChar, kind, confirmedAt) : {}
+  return {counts, meta, freshness}
 }
+
+export const inventoryStamp = capture => ({src: capture?.meta.src ?? null, as_of: capture?.meta.as_of ?? null,
+  ...capture?.freshness})
 
 // Mailbox stock from the last inbox read. daysLeft counts down from that read; COD letters are kept apart
 // because their items are not the player's until paid.
@@ -1055,7 +1091,6 @@ const RANKS = {
 }
 
 const exactName = (term, ...names) => names.some(name => typeof name === 'string' && name.trim().toLowerCase() === term)
-const stockSource = capture => ({src: capture?.meta.src ?? null, as_of: capture?.meta.as_of ?? null})
 
 function compactCraftCost({x, r, recipe, qty, makes, onlyAt, mats, incomplete, bags, bank, mail, all, missing,
   orders, stock, discount}) {
@@ -1093,7 +1128,7 @@ function compactCraftCost({x, r, recipe, qty, makes, onlyAt, mats, incomplete, b
     src: r.source, as_of: iso(r.eventTime), product: {item: x.item, total: makes == null ? null : makes * qty},
     reagentsComplete: !incomplete, canCraftFromBags: bagsOnly, canCraftFromObservedStock: observed,
     reagentCostCopper: fullCost, missingReagentCostCopper: missingCost,
-    stock: {bags: stockSource(bags), bank: stockSource(bank), mail: stockSource(mail)},
+    stock: {bags: inventoryStamp(bags), bank: inventoryStamp(bank), mail: inventoryStamp(mail)},
     priceSources: [...priceSources.values()], warnings: [...flags], note,
     ...(onlyAt ? {onlyAt} : {})}
 }
@@ -1102,9 +1137,9 @@ function craftPlan(live, snapshot, args, now, db, reference) {
   const [id, c] = pickCharacter(live, args, snapshot)
   const snapChar = snapshot?.characters?.find(x => x.id === id) || null
   const compact = args.focus === 'cost'
-  const feed = compact ? null : feedStatus(live, c, now)
+  const feed = feedStatus(live, c, now)
   const qty = args.quantity > 0 ? Math.max(1, Math.floor(args.quantity)) : 1
-  const bags = inventoryCapture(snapshot, snapChar, c, 'bags', now)
+  const bags = inventoryCapture(snapshot, snapChar, c, 'bags', now, feed.confirmedAt)
   const bank = inventoryCapture(snapshot, snapChar, c, 'bank', now)
   const mail = mailboxCapture(c, now)
   const stockKnown = Boolean(bags || bank || mail)
@@ -1336,7 +1371,7 @@ function craftPlan(live, snapshot, args, now, db, reference) {
     counts: {recipes: plans.length, priced: priced.length,
       profitableBuyingAll: priced.filter(p => !p.warnings.length && p.copper.bestProfitBuyingAll > 0).length,
       vendorFlips: priced.filter(p => !p.warnings.length && p.copper.vendorProfitBuyingAll > 0).length},
-    bags: bags?.meta ?? missing(c, 'bags', 'No bag contents received yet.'),
+    bags: bags ? {...bags.meta, ...bags.freshness} : missing(c, 'bags', 'No bag contents received yet.'),
     bank: bank?.meta ?? {...missing(c, 'bank', 'No bank contents received yet.'), as_of: null},
     ...(mail ? {mail: mail.meta} : {}), // omitted when never read: craft answers sit near the response budget
     assumptions: {
@@ -1372,9 +1407,11 @@ export function liveQuery(snapshot, live, name, args = {}, now = Date.now() / 10
   const snapChar = snapshot?.characters?.find(x => x.id === id) || null
   if (name === 'live_status') {
     const [cid, c] = pickCharacter(live, args, snapshot)
-    const sections = Object.fromEntries(Object.entries(c?.sections || {}).map(([k, s]) => [k, sectionMeta(s, now)]))
+    const feed = feedStatus(live, c, now)
+    const sections = Object.fromEntries(Object.entries(c?.sections || {}).map(([k, s]) =>
+      [k, {...sectionMeta(s, now), ...sectionFreshness(c, k, feed.confirmedAt)}]))
     for (const [k, r] of Object.entries(c?.recipes || {})) sections['recipes:' + (zh(args) ? k : profName(k, args, questdb, r.data?.skillLine))] = sectionMeta(r, now)
-    return {character: cid, feed: feedStatus(live, c, now), sections, unavailable: c?.unavailable || {},
+    return {character: cid, feed, sections, unavailable: c?.unavailable || {},
       recentErrors: (c?.errors || []).slice(-5), client: c?.client?.data || null, probe: live?.probe || null,
       characters: Object.keys(live?.characters || {})}
   }

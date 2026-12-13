@@ -1,10 +1,12 @@
 import {buildCompactResult, buildToolResult, evidenceFor} from './evidence.mjs'
 import {compactView, executeTool} from './tool-query.mjs'
 import {characterCard} from './character-card.mjs'
+import {sectionFreshness} from './live-tools.mjs'
 
 export const serverInfo = {name: 'foreverlink', title: 'ForeverLink', version: '1.0.0'}
 export const instructions = [
   "For questions about the player's own current character, inventory, progress, prices or crafting costs, fetch the relevant observation before answering unless the conversation already contains sufficiently fresh evidence. Call the most specific tool and view directly. Specify the view explicitly. No preliminary character lookup is required. Use character sources only for connection or freshness diagnostics. Use character_card with view overview for a character overview, summary or card request. Use character_card with view raid for a raid readiness assessment. Report missing, incomplete or stale observations clearly. Never invent a player-specific value.",
+  'When state is current, an older lastChangedAt means the value stayed unchanged through confirmedAt.',
   'For a single fact, use economy {"view":"wealth","focus":"cash"} for gold on hand, character {"view":"detail","section":"stats","stat":"rangedCrit"} for ranged crit (change stat for another field), and readiness {"view":"raid","focus":"hit"} for hit. For one product’s crafting cost or whether it can be crafted, use economy {"view":"craft","focus":"cost","item":"16000"} with its exact name or ID. For stock across bags, bank and mail plus a quote, use economy {"view":"inventory","item":"16000"}. Resolve ambiguous names by item ID. Use these same selectors for questions in any language.',
   'For enchants, report the effect field and never infer a stat amount from the enchant name. Before passing armory to character, ask the player for the character name and surname (name-surname). Classic addon data is advisory. Use verified Forever availability and linked Blizzard news for advice.',
   'regionReference values are TradeSkillMaster region-wide market values for comparison. Use house-specific evidence for current listings and prefer the player’s own quote. Whenever you cite a TradeSkillMaster number, show "Pricing data from TradeSkillMaster" with a link to https://tradeskillmaster.com. Rank auction house ideas by turnover first and price spread second. profitPerDayCopper is unit profit times salesPerDay, and salesBasis says where the rate comes from (the player’s own sales, units leaving that house’s listings, a TradeSkillMaster region-wide rate, or none). Present anything without sales evidence as a small-batch test.',
@@ -76,7 +78,8 @@ export function assembleState(snapshot, state, db = null, history = {}) {
 
 function addObservationTimes(out, input, owner, now) {
   const feed = out.feed ?? out.live?.feed
-  const sections = input.live?.characters?.[owner]?.sections
+  const character = input.live?.characters?.[owner]
+  const sections = character?.sections
   // Sources already reports per-section timestamps and has a compact response budget.
   if (feed?.uploadedAt && !out.sources?.live && sections && Object.keys(sections).length) {
     const observations = Object.fromEntries(Object.entries(sections).map(([section, record]) => {
@@ -85,7 +88,8 @@ function addObservationTimes(out, input, owner, now) {
       const at = scanAt || record.eventTime || record.lineTime
       const valid = Number.isFinite(at) && at > 0 && at < 1e11
       return [section, {src: record.source, as_of: valid ? new Date(at * 1000).toISOString() : null,
-        ageSeconds: valid && at <= now ? Math.round(now - at) : null}]
+        ageSeconds: valid && at <= now ? Math.round(now - at) : null,
+        ...sectionFreshness(character, section, feed.confirmedAt)}]
     }))
     const newest = Object.values(observations).map(row => row.as_of).filter(Boolean).sort().at(-1)
     feed.sectionObservations = {...observations, as_of: newest ?? null}
@@ -121,6 +125,6 @@ export function callTool(name, args, input, now = Date.now() / 1000, {renderCard
   const paged = pagedTools.has(name) || (name === 'character' && ['bank', 'bags', 'mail'].includes(args.section))
   const offset = paged ? null : Number.isSafeInteger(args.offset) && args.offset >= 0 ? args.offset : 0
   const card = renderCard ? characterCard(name, out, input, args.lang ?? 'en') : null
-  return buildToolResult(out, evidenceFor(name, out, input, args.id ?? input.owner, args), offset, card, replacer,
+  return buildToolResult(out, evidenceFor(name, out, input, args.id ?? input.owner, args, now), offset, card, replacer,
     name === 'craft_plan' ? {referencePrices: input.referencePrices, now} : null)
 }

@@ -77,6 +77,7 @@ else {
   // Feedback adds one descriptor and one instructions sentence, changing only tools/list and initialize.
   // Compact selectors and the inventory view change initialize and tools/list.
   // Economy listings help advertises pending auction sales in tools/list.
-  assert.equal(hash, '4a3f4d256d55228fa774acf34ae680783610cfc14f44e2abd1c67417f8e916e6')
+  // Unchanged live section guidance updates initialize and the character status view help in tools/list.
+  assert.equal(hash, '1a3627eb00ef841319ae09076f7cc2197caec79ddeccbf7fc9dedbaf7a5bea61')
   console.log('Self-host and demo status, headers and response bytes match the expected wire contract.')
 }

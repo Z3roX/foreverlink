@@ -50,7 +50,8 @@ test('detail and bags report a timestamped cooldown, even when the hearthstone i
   assert.equal(bags.bags.as_of, iso(now - 5))
   assert.ok(!bags.bags.items.some(item => item.id === 6948))
   assert.deepEqual(bags.hearthstone, expected)
-  assert.deepEqual(bags.evidence, [{src: 'general.log/bags', as_of: iso(now - 5)}, ...focused.evidence])
+  assert.deepEqual(bags.evidence,
+    [{src: 'general.log/bags', as_of: iso(now - 5), state: 'as_of', lastChangedAt: iso(now - 5)}, ...focused.evidence])
   const secondPage = read(live, {view: 'detail', section: 'bags', offset: bags.bags.nextOffset})
   assert.equal(secondPage.bags.items[0].id, 6948)
   assert.deepEqual(secondPage.hearthstone, expected)

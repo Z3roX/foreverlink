@@ -1,4 +1,4 @@
-import {craftPageReferences, profName} from './live-tools.mjs'
+import {craftPageReferences, feedStatus, profName, sectionFreshness} from './live-tools.mjs'
 import {referenceLookup, REFERENCE_SOURCE} from './reference-prices.mjs'
 import {needsCatalog, needsEquipmentNames} from './tool-query.mjs'
 
@@ -33,17 +33,22 @@ const useSnapshot = new Set(['summary', 'character', 'professions', 'craft_plan'
   'price', 'price_history', 'net_worth', 'next_steps', 'raid_ready', 'loadout_audit', 'whoami'])
 const useQuestDB = new Set(['quests', 'quest_chain', 'reputation_plan', 'next_steps', 'raid_ready', 'whoami'])
 
-export function evidenceFor(name, out, inputs, id, args) {
+export function evidenceFor(name, out, inputs, id, args, now = Date.now() / 1000) {
   const {snapshot, live, db, gear} = inputs
   const c = live?.characters?.[id]
   const char = snapshot?.characters?.find(x => x.id === id)
   const rows = new Map()
-  const put = (src, as_of) => rows.set(src, {src, as_of: iso(as_of)})
+  const put = (src, as_of, freshness) => rows.set(src, {...rows.get(src), src, as_of: iso(as_of), ...freshness})
+  const feed = out.feed ?? out.live?.feed ?? feedStatus(live, c, now)
+  const freshness = kind => sectionFreshness(c, kind, feed.confirmedAt)
   const sectionOnly = name === 'character' && ['bank', 'bags', 'mail', 'hearthstone', 'travel'].includes(args?.section)
   const inventory = name === 'gear_upgrades' ? out.sources : ['character', 'craft_plan'].includes(name) ? out : null
   for (const kind of ['bank', 'bags', 'mail']) {
     const capture = inventory?.[kind]
-    if (capture?.src) put(capture.src, capture.as_of)
+    if (capture?.src) {
+      const liveSource = (c?.sections?.[kind]?.source || 'ForeverLink') + '/' + kind
+      put(capture.src, capture.as_of, capture.src === liveSource ? freshness(kind) : {})
+    }
   }
   if (sectionOnly && out.hearthstone?.src) put(out.hearthstone.src, out.hearthstone.as_of)
   if (Array.isArray(out.travel) && c?.sections?.travel) {
@@ -52,7 +57,7 @@ export function evidenceFor(name, out, inputs, id, args) {
   }
   for (const k of sectionOnly ? [] : liveReads[name] || []) {
     const sec = c?.sections?.[k] ?? c?.unavailable?.[k]
-    if (sec) put((sec.source || 'ForeverLink') + '/' + k, sec.eventTime)
+    if (sec) put((sec.source || 'ForeverLink') + '/' + k, sec.eventTime, freshness(k))
   }
   if (name === 'craft_plan' || name === 'professions') {
     for (const [k, r] of Object.entries(c?.recipes || {})) {

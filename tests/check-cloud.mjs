@@ -3150,6 +3150,7 @@ await test('only live views pull and section timestamps survive a new capture', 
     currentCharacter: 'fixture-a', characters: {'fixture-a': {sections: {
       bank: observation(bankAt, {items: [[123, 2]]}, at),
       bags: observation(bagsAt, {items: [[456, 3]]}),
+      stats: observation(captured - 240, {rangedCrit: 19.25}),
     }}}})
   assert.equal((await f.put('/live', owner.upload_token, capture(captured, captured))).status, 204)
   const ask = async (name, args = {}) => {
@@ -3191,7 +3192,20 @@ await test('only live views pull and section timestamps survive a new capture', 
     assert.equal(status.feed.sectionObservations.bags.as_of, new Date((freshAt - 2) * 1000).toISOString())
     assert.ok(status.feed.sectionObservations.bags.ageSeconds < 5)
     assert.equal(status.feed.sectionObservations.as_of, status.feed.sectionObservations.bags.as_of)
-    await ask('character', {view: 'detail', section: 'stats'})
+    const changedAt = new Date((captured - 240) * 1000).toISOString()
+    const confirmedAt = new Date(freshAt * 1000).toISOString()
+    const explain = `unchanged since ${changedAt}, confirmed current at ${confirmedAt}`
+    assert.equal(status.feed.status, 'live')
+    assert.ok(status.feed.explain.includes(explain))
+    assert.doesNotMatch(status.feed.explain, /\bstale\b|\bold\b|not real[ -]time/i)
+    const stats = status.feed.sectionObservations.stats
+    assert.deepEqual([stats.src, stats.as_of, stats.state, stats.lastChangedAt, stats.confirmedAt, stats.explain],
+      ['general.log', changedAt, 'current', changedAt, confirmedAt, explain])
+    assert.ok(stats.ageSeconds >= 300)
+    assert.equal(status.feed.sectionObservations.bank.confirmedAt, undefined)
+    const detail = await ask('character', {view: 'detail', section: 'stats'})
+    assert.equal(detail.stats.explain, explain)
+    assert.equal(detail.evidence.find(row => row.src === 'general.log/stats')?.confirmedAt, confirmedAt)
     assert.equal(pulls.length, 1)
 
     const rows = await pullRows(f, 8)

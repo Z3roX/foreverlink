@@ -50,6 +50,53 @@ const hit = {view: 'raid', focus: 'hit'}
 const craft = item => ({view: 'craft', focus: 'cost', item})
 const inventory = item => ({view: 'inventory', item})
 
+test('a current capture confirms unchanged stats, hit, bags and cash without redating their observations', async () => {
+  const call = synthetic(({sections}) => {
+    sections.stats.eventTime = now - 300
+    sections.bags.eventTime = now - 30
+    sections.bags.data.money = 12345
+  })
+  const explain = `unchanged since ${at(-300)}, confirmed current at ${at(0)}`
+  for (const [tool, args] of [['character', stat], ['readiness', hit]]) {
+    const {data, text} = await invoke(call, tool, args)
+    assert.deepEqual(text, data)
+    assert.deepEqual([data.state, data.lastChangedAt, data.confirmedAt, data.as_of, data.explain],
+      ['current', at(-300), at(0), at(-300), explain])
+    assert.doesNotMatch(data.explain, /\bstale\b|\bold\b|not real[ -]time/i)
+  }
+  const full = (await invoke(call, 'character', {view: 'detail', section: 'stats'})).data
+  assert.equal(full.stats.explain, explain)
+  assert.deepEqual(full.evidence.find(row => row.src === 'general.log/stats'),
+    {src: 'general.log/stats', as_of: at(-300), state: 'current', lastChangedAt: at(-300), confirmedAt: at(0), explain})
+  const sources = (await invoke(call, 'character', {view: 'sources'})).data
+  assert.equal(sources.sources.live.stats.explain, explain)
+  const cashResult = (await invoke(call, 'economy', cash)).data
+  assert.equal(cashResult.cash_copper, 12345)
+  assert.equal(cashResult.state, 'current')
+  const stock = (await invoke(call, 'economy', inventory('2453'))).data
+  assert.equal(stock.bags.state, 'current')
+  assert.equal(stock.bags.explain, `unchanged since ${at(-30)}, confirmed current at ${at(0)}`)
+  assert.equal(stock.bank.confirmedAt, undefined)
+  assert.equal(stock.mail.confirmedAt, undefined)
+})
+
+test('stats stay as of their recorded change when the feed cannot confirm them', async () => {
+  for (const [heartbeat, updatedAt, gameRunning, source] of [
+    [-151, 0, true, 'general.log'], [0, -151, true, 'general.log'],
+    [0, 0, false, 'general.log'], [0, 0, true, 'savedvariables'],
+  ]) {
+    const call = synthetic(({live, sections}) => {
+      live.heartbeat.at = now + heartbeat
+      live.heartbeat.gameRunning = gameRunning
+      live.updatedAt = now + updatedAt
+      sections.stats.eventTime = now - 300
+      sections.stats.source = source
+    })
+    const {data} = await invoke(call, 'character', stat)
+    assert.deepEqual([data.state, data.as_of, data.confirmedAt], ['as_of', at(-300), undefined])
+  }
+})
+
 const cases = [
   ['Gold', 'economy', cash, 500, () => [['economy', {view: 'wealth'}]], (data, isDemo) => {
     stamp(data)
@@ -85,7 +132,8 @@ const cases = [
     data.priceSources.forEach(stamp)
     stamp(data.stock.bags)
   }],
-  ['Stock + quote', 'economy', inventory, 1500, item => [
+  // Bag freshness adds two timestamps and an explanation in both MCP representations.
+  ['Stock + quote', 'economy', inventory, 1550, item => [
     ...['bags', 'bank', 'mail'].map(section => ['character', {view: 'detail', section}]),
     ['economy', {view: 'history', days: 1, item}],
   ], (data, isDemo) => {

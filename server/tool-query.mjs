@@ -1,7 +1,7 @@
 import {factionName, placeName} from './name-catalog.mjs'
 import {classicOrigin, guardForever} from './forever-content.mjs'
 import {relevantNews} from './forever-news.mjs'
-import {liveTools, liveToolNames, liveQuery, defaultCharacter, characterCashObservation, characterCurrencies, characterState, englishItem, hearthstoneObservation, travelObservations, inventoryCapture, itemNames, mailboxCapture, MAIL_UNREAD} from './live-tools.mjs'
+import {liveTools, liveToolNames, liveQuery, defaultCharacter, characterCashObservation, characterCurrencies, characterState, englishItem, feedStatus, hearthstoneObservation, travelObservations, inventoryCapture, inventoryStamp, itemNames, mailboxCapture, sectionFreshness, MAIL_UNREAD} from './live-tools.mjs'
 import {inventoryLookup, selectedStat} from './compact-reads.mjs'
 import {questTools, questChain} from './quest-tools.mjs'
 import {equipmentLoadout, gearTools, gearUpgrades, upgradePerGold} from './gear-tools.mjs'
@@ -75,7 +75,8 @@ const groups = {
 const viewHelp = {
   sources: 'diagnose connection and data freshness', overview: 'read the captured character summary and currency balances',
   detail: 'for one stat pass section stats and stat, for example rangedCrit, meleeCrit or resistances.fire. Also reads travel, hearthstone, equipment, bags, bank or mail',
-  status: 'check addon and companion status', talents: 'read talents and pet abilities',
+  status: 'check addon and companion status. An older lastChangedAt with state current means the value stayed unchanged through confirmedAt',
+  talents: 'read talents and pet abilities',
   pvp: 'read honor and PvP rank', armory: 'read the public Armory profile',
   quests: 'find quests ready to turn in and remaining objectives', chain: 'trace a specific quest chain',
   attunements: 'check attunements and access keys', standing: 'read current faction rank and points to the next rank',
@@ -271,12 +272,11 @@ function inventoryDetail(kind, snapshot, cached, liveChar, args, now, db,
     return {id, name: typeof name === 'string' ? Array.from(name.slice(0, 200)).slice(0, 100).join('') : null,
       ...(mail ? mailItem(held.get(id)) : {count: held.get(id)})}
   })
-  const {src, as_of} = capture.meta
   return {items, count, truncated: end < count, ...(end < count ? {nextOffset: end} : {}),
     ...(mail && capture.money ? {money: capture.money} : {}),
     ...(mail && capture.notRead ? {lettersBeyondInboxLimit: capture.notRead} : {}),
     ...(mail && capture.uncertain ? {note: 'Open the mailbox again to verify current availability.'} : {}),
-    src, as_of}
+    ...inventoryStamp(capture)}
 }
 
 // One mailbox item: soonest daysLeft, letter kind (a list when several kinds hold it), COD units awaiting payment.
@@ -303,9 +303,11 @@ function queryTool(name, args, input, now, reference = null) {
   if (compact === 'stat' || compact === 'cash') {
     const saved = d?.characters?.find(c => c.id === id)
     const current = live?.characters?.[id]
-    if (compact === 'stat') return selectedStat(args.stat, current, saved, d, input.armory)
-    const [cash_copper, as_of, src] = characterCashObservation(d, saved, current)
-    return {status: cash_copper === null ? 'unknown' : 'known', cash_copper, src, as_of}
+    const {confirmedAt} = feedStatus(live, current, now)
+    if (compact === 'stat') return selectedStat(args.stat, current, saved, d, input.armory, confirmedAt)
+    const [cash_copper, as_of, src, kind] = characterCashObservation(d, saved, current)
+    return {status: cash_copper === null ? 'unknown' : 'known', cash_copper, src, as_of,
+      ...sectionFreshness(current, kind, confirmedAt)}
   }
   if (companionNames.has(name)) return companionQuery(d, live, name, args, now, {
     owner: id ?? combat?.id, encounters: combat?.encounters ?? [], raid: name === 'raid_combat' ? raid ?? localRaid(combat) : null, histories, db, gear, tools: toolViews,
@@ -324,7 +326,8 @@ function queryTool(name, args, input, now, reference = null) {
     const liveChar = live?.characters?.[id]
     const field = args.section
     if (field === 'bags') {
-      const capture = inventoryCapture(d, cached, liveChar, 'bags', now)
+      const {confirmedAt} = feedStatus(live, liveChar, now)
+      const capture = inventoryCapture(d, cached, liveChar, 'bags', now, confirmedAt)
       const hearthstone = capture?.counts.has(6948) ? hearthstoneObservation(liveChar) : null
       return {id, bags: inventoryDetail('bags', d, cached, liveChar, args, now, db, capture),
         ...(hearthstone ? {hearthstone} : {})}

@@ -1,6 +1,6 @@
 import {byKey, english, placeName, spellName} from './name-catalog.mjs'
 import {blockedInstance, classicOrigin, foreverRaids, gateBeforeOpen, instanceInfo, raidSummary, unavailableInstance} from './forever-content.mjs'
-import { characterCash, characterState, defaultCharacter, feedStatus, itemNames, profName } from './live-tools.mjs'
+import { characterCash, characterState, defaultCharacter, feedStatus, itemNames, profName, sectionFreshness } from './live-tools.mjs'
 import {equipmentLoadout} from './gear-tools.mjs'
 import {ENCHANT_RULE} from './enchant-effects.mjs'
 import {statCaptures} from './compact-reads.mjs'
@@ -71,9 +71,9 @@ const HUNTER_SHOTS = new Set([
   3034, 14279, 14280, 3043, 5116, 19503, 19801, // Other stings and shots
 ])
 
-function onboarding({live, snapshot, char, id, c, now, tools, db, gear, histories, args}) {
+function onboarding({live, snapshot, char, id, c, base, tools, db, gear, histories, args}) {
   const liveSections = Object.fromEntries(Object.entries(c?.sections || {}).map(([name, s]) =>
-    [name, {as_of: iso(s.eventTime), source: s.source}]))
+    [name, {as_of: iso(s.eventTime), source: s.source, ...sectionFreshness(c, name, base.feed.confirmedAt)}]))
   for (const [name, s] of Object.entries(c?.recipes || {})) {
     const profession = args.lang === 'en' ? profName(name, args, db, s.data?.skillLine) : name
     liveSections['recipes:' + profession] = {as_of: iso(s.eventTime), source: s.source}
@@ -91,7 +91,7 @@ function onboarding({live, snapshot, char, id, c, now, tools, db, gear, historie
       class: p?.class ?? char?.job ?? null, race: char?.race ?? null, zone: (args.lang === 'en' ? placeName(db, p?.zone,
         p?.zone === p?.instance?.name ? p?.instance?.instanceID : undefined, 'instances') : p?.zone) ?? null,
       copper: cash, cash_as_of: cashAt, goals: snapshot?.goals ?? null} : null,
-    status: id ? 'known' : 'unknown', feed: feedStatus(live, c, now),
+    status: id ? 'known' : 'unknown', feed: base.feed,
     as_of: latest([cashAt, ...Object.values(liveSections).map(s => s.as_of), ...Object.values(snapshot?.savedUTC || {})]),
     sources: {
       live: liveSections, channels: Object.fromEntries(Object.entries(live?.sources || {}).map(([k, v]) => [k, iso(v.lastLineAt)])),
@@ -270,14 +270,14 @@ function observedHit(data, ratingOnly = false) {
       : 'totalPercent = hitModifier (talents) + rangedHitRatingBonus (hit rating) + itemHitPercent (gear "+X% hit" equip effects). Against raid bosses, also apply the weapon-skill penalty shown on the skill tab.'}
 }
 
-function hitOnly(current, saved) {
-  const captures = statCaptures(current, saved)
+function hitOnly(current, saved, confirmedAt) {
+  const captures = statCaptures(current, saved, confirmedAt)
   const caveat = 'Apply the weapon skill penalty against raid bosses; the required hit depends on the target and weapon skill.'
   for (const capture of captures) {
     const hit = hitComponents(capture.data)
     const missing = [hit.hitModifier, hit.rangedHitRatingBonus, hit.itemHitPercent].filter(value => value === null).length
     if (missing === 3) continue
-    return {status: missing ? 'partial' : 'known', ...hit, src: capture.src, as_of: capture.as_of,
+    return {status: missing ? 'partial' : 'known', ...hit, src: capture.src, as_of: capture.as_of, ...capture.freshness,
       note: 'Hit is talents + ranged hit rating bonus + gear hit effects. ' +
         (missing ? 'Missing components are excluded from the observed subtotal. ' : '') + caveat}
   }
@@ -446,8 +446,8 @@ export function companionQuery(snapshot, live, name, args = {}, now = Date.now()
   const id = options.owner ?? snapshot?.characters?.find(c => c.context)?.id ?? defaultCharacter(live, snapshot)
   const char = snapshot?.characters?.find(c => c.id === id)
   const c = live?.characters?.[id]
-  if (name === 'raid_ready' && args.focus === 'hit') return hitOnly(c, char)
   const base = {character: id, feed: feedStatus(live, c, now)}
+  if (name === 'raid_ready' && args.focus === 'hit') return hitOnly(c, char, base.feed.confirmedAt)
   const names = itemNames(c, char, args, null,
     {...snapshot?.auctionItems?.itemNames, ...(args.lang === 'en' ? {} : snapshot?.auctionItems?.itemNamesZh)})
   const view = {tools: {}, encounters: [], ...options, snapshot, live, args, now, id, char, c, base, names}
