@@ -71,7 +71,7 @@ Reviewer instructions template (private field only; replace the placeholder):
 > ForeverLink reads a synthetic WoW Forever character (a level 60 Hunter); no game account or real player data is involved.
 > 1. Add the connector `https://mcp.wowforeverlink.com/mcp` and choose Connect. OAuth uses Dynamic Client Registration; no client ID is needed.
 > 2. On the ForeverLink consent page, enter the pairing code `<REVIEW CODE>` and select Continue, then Allow read access. The code can be reused for later sessions.
-> 3. Try the prompts in the test cases. Every tool is read-only.
+> 3. Try the prompts in the test cases. Nine tools read character data, including the two card views. The feedback tool reports service gaps without changing the character.
 > The code only links the synthetic review account. No email, password, MFA or magic link is required. Contact support@wowforeverlink.com if access fails.
 
 ## ChatGPT
@@ -125,4 +125,4 @@ Versions are immutable; bump `version` for each change.
 
 ## Release notes 1.0.0
 
-ForeverLink 1.0.0 brings read-only access to your WoW Forever character in ChatGPT and Claude. Eight data tools cover character and inventory, quests and attunements, equipment upgrades, gold and auction observations, farming activity, raid readiness, completed encounters and professions. A ninth tool shows cards for character overviews and raid readiness assessments. Answers include capture times and identify unknown observations. Approve the connection on the computer where you play, use a pairing code, or connect an Armory character.
+ForeverLink 1.0.0 brings read-only access to your WoW Forever character in ChatGPT and Claude. Eight data tools cover character and inventory, quests and attunements, equipment upgrades, gold and auction observations, farming activity, raid readiness, completed encounters and professions. A ninth read-only tool shows cards for character overviews and raid readiness assessments. The feedback tool reports data gaps and tool problems without changing your character. Answers include capture times and identify unknown observations. Approve the connection on the computer where you play, use a pairing code, or connect an Armory character.

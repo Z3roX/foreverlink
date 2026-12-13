@@ -10,11 +10,14 @@ import {StdioServerTransport} from '@modelcontextprotocol/sdk/server/stdio.js'
 import {CallToolRequestSchema, ErrorCode, ListResourcesRequestSchema, ListToolsRequestSchema, McpError,
   ReadResourceRequestSchema} from '@modelcontextprotocol/sdk/types.js'
 import {assembleState, callTool, instructions, mergeMarket, needsMarket, serverInfo} from './mcp-core.mjs'
-import {loadCatalog, needsCatalog, needsEquipmentNames, needsNews, resolveTool, tools} from './tool-query.mjs'
+import {loadCatalog, needsCatalog, needsEquipmentNames, needsNews, resolveTool, toolNames, tools} from './tool-query.mjs'
 import {FARM_DAYS} from './farm-tools.mjs'
 import {newsRegion} from './forever-news.mjs'
 import {cardResources, readCardResource, returnsCharacterCard} from './character-card.mjs'
 import {ArmoryCache, loadArmory} from './armory.mjs'
+import {feedbackName, submitFeedback} from './feedback.mjs'
+import {byteLength, clientFamily, outcomeOf, startMetric, timeoutError} from './usage-metrics.mjs'
+import {localUsage} from './local-usage.mjs'
 
 const {values: options} = parseArgs({options: {
   config: {type: 'string'}, 'state-dir': {type: 'string'}, 'no-companion': {type: 'boolean'}, health: {type: 'boolean'},
@@ -124,6 +127,7 @@ async function main() {
       } finally { await rm(staging, {recursive: true, force: true}) }
     }})
   await armory.migrate().catch(() => {})
+  const usage = localUsage(stateDir)
   const server = new Server(serverInfo, {capabilities: {tools: {}, resources: {}}, instructions})
   server.setRequestHandler(ListToolsRequestSchema, () => ({tools}))
   server.setRequestHandler(ListResourcesRequestSchema, () => ({resources: cardResources}))
@@ -134,15 +138,26 @@ async function main() {
   })
   server.setRequestHandler(CallToolRequestSchema, async ({params}) => {
     const args = params.arguments ?? {}
+    const metric = startMetric(params.name, args, clientFamily(server.getClientVersion()?.name), usage.record)
     const name = resolveTool(params.name, args)
-    if (!name) throw new McpError(ErrorCode.InvalidParams, 'Unknown tool or view')
+    if (name === feedbackName) {
+      const reply = await submitFeedback(args, {toolNames, serverVersion: serverInfo.version, save: usage.feedback})
+      metric.finish(outcomeOf(reply), reply.result ? byteLength(JSON.stringify(reply.result)) : 0)
+      if (reply.error) throw new McpError(reply.error.code, reply.error.message)
+      return reply.result
+    }
     try {
+      if (!name) throw new McpError(ErrorCode.InvalidParams, 'Unknown tool or view')
       const now = Date.now() / 1000
       const renderCard = returnsCharacterCard(params.name)
       const input = await readState(name, now, args.lang ?? 'en', renderCard)
       input.armory = await loadArmory(name, args, armory, {hasAddon: Boolean(input.owner), renderCard})
-      return callTool(name, args, input, now, {renderCard})
-    } catch {
+      const result = callTool(name, args, input, now, {renderCard})
+      metric.finish(outcomeOf({result}), byteLength(JSON.stringify(result)))
+      return result
+    } catch (error) {
+      metric.finish(timeoutError(error) ? 'timeout' : String(ErrorCode.InvalidParams))
+      if (error instanceof McpError) throw error
       throw new McpError(ErrorCode.InvalidParams, 'Check snapshot, character and arguments')
     }
   })

@@ -1,7 +1,7 @@
 # How ForeverLink data syncs
 
 <p align="center">
-  <img src="assets/data-layer.png" alt="Ten kinds of data and 48 fields, by how each updates: 24 live in 1 to 3 seconds, 10 when you open the bank, auction house or mailbox, 1 after a boss pull, 8 within 5 minutes of /reload and 5 from installed addon catalogs. Data flows from WoW Forever to your PC, your own storage, then ChatGPT or Claude through 8 read-only tools. Game memory and chat text are never collected, and other players’ names only for members of your own group in boss encounters. Examples: looting an Arcane Crystal updates gold per hour, closing the auction house feeds price history and craft costs, a boss kill gives your DPS from pull to kill, and a /reload after quest turn-ins marks quest chain steps done." width="100%">
+  <img src="assets/data-layer.png" alt="Ten kinds of data and 48 fields, by how each updates: 24 live in 1 to 3 seconds, 10 when you open the bank, auction house or mailbox, 1 after a boss pull, 8 within 5 minutes of /reload and 5 from installed addon catalogs. Data flows from WoW Forever to your PC, your own storage, then ChatGPT or Claude through 9 read-only tools. Game memory and chat text are never collected, and other players’ names only for members of your own group in boss encounters. Examples: looting an Arcane Crystal updates gold per hour, closing the auction house feeds price history and craft costs, a boss kill gives your DPS from pull to kill, and a /reload after quest turn-ins marks quest chain steps done." width="100%">
 </p>
 
 Every field reaches the companion by one of five paths:
@@ -27,6 +27,16 @@ The Armory has no bags, bank, quests, auctions, currencies or live state. Media,
 ## Region reference prices
 
 A Worker or ForeverLink Cloud downloads TradeSkillMaster's public US and EU region files (`public-data.tradeskillmaster.com/forever/{us,eu}/region/items.csv`) at most once a day and sends no player data. Answers look up single items: `regionReference` sits beside the player's own quote in `price` and `price_history`, and beside each reagent in `professions` and `craft_plan`. It is a region-wide market value, never a current listing, and never enters costs or profit. If the files are missing, failed or more than 14 days old, answers simply omit it. Pricing data from [TradeSkillMaster](https://tradeskillmaster.com); ForeverLink is not affiliated with or endorsed by TradeSkillMaster.
+
+## Feedback and tool usage
+
+`send_feedback` accepts up to ten reports per account per UTC day. The assistant supplies a category and an issue description of up to 500 characters, with an optional tool and view. The report should describe the ForeverLink problem without names, game data, conversation excerpts, IP addresses or credentials. A report stores the supplied fields, timestamp, server version and a salted account hash. Reports are best-effort after validation and quota admission.
+
+- ForeverLink Cloud keeps feedback in a separate Durable Object. Its active feedback and call metrics expire after 30 days. Cloudflare's SQLite recovery window can retain deleted rows for up to 30 additional days.
+- Local mode writes `feedback.jsonl` under the state directory. In self-host mode, the updated companion moves reports from the owner's Worker to the same JSONL file during its regular snapshot cycle. The pending queue requires the self-host `LiveState` binding and expires undelivered reports after 30 days. Demo accepts valid feedback and discards it.
+- Call metrics store the UTC day, tool, resolved view, outcome, elapsed time, result size and coarse client family (ChatGPT, Claude or other). The account hash is scoped to the UTC day and kept separately from Cloud call counts. Tool arguments, result content and original client identifiers are excluded. Cloud uses aggregate counts and latency buckets to enforce the 30-day window. Local usage rows are written to daily JSONL files in the state directory and pruned when the server records usage. A self-hosted Worker keeps call aggregates in its own account. Demo keeps no metrics.
+
+To view the hosted service, set the deployer's `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` with Workers Editor access, then run `npm run usage -- --days 7`. The report prints daily distinct accounts, tool and view counts, error rates, latency buckets, common errors and the latest feedback in the selected period. The window includes the current UTC day and defaults to seven days. The command reads the deployed Durable Object through the Cloudflare API.
 
 ## Families
 

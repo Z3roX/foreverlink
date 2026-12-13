@@ -12,6 +12,7 @@ import {applyArmory, armoryView} from './armory.mjs'
 import {ENCHANT_RULE} from './enchant-effects.mjs'
 import {referenceLookup} from './reference-prices.mjs'
 import {raidRecord} from './live-schema.mjs'
+import {feedbackName, feedbackTool} from './feedback.mjs'
 
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 const iso = t => Number.isFinite(t) && t > 0 ? new Date(t * 1000).toISOString() : null
@@ -98,7 +99,7 @@ const cardDescriptor = {
   }},
   annotations: {title: cardTitle, readOnlyHint: true, destructiveHint: false, openWorldHint: false},
 }
-export const tools = Object.entries(groups).map(([name, {question, title, views}]) => ({
+const readTools = Object.entries(groups).map(([name, {question, title, views}]) => ({
   name, title, description: question,
   inputSchema: {type: 'object', additionalProperties: false, properties: {
     ...Object.assign({}, ...Object.values(views).map(v => byName.get(v).inputSchema.properties)),
@@ -109,18 +110,30 @@ export const tools = Object.entries(groups).map(([name, {question, title, views}
   // character reads public Armory pages by name, so it reaches beyond the player's own account.
   annotations: {title, readOnlyHint: true, destructiveHint: false, openWorldHint: name === 'character'},
 })).concat(cardDescriptor)
-const toolViews = Object.fromEntries(tools.map(({name, inputSchema}) => [name, inputSchema.properties.view.enum]))
+export const toolNames = [...readTools.map(tool => tool.name), feedbackName]
+export const tools = [...readTools, feedbackTool(toolNames)]
+const toolViews = Object.fromEntries(readTools.map(({name, inputSchema}) => [name, inputSchema.properties.view.enum]))
 
 export function resolveTool(name, args) {
+  if (name === feedbackName) return name
   if (name === cardTool.name) {
     if (typeof args.view !== 'string' || !Object.hasOwn(cardViews, args.view) ||
         Object.keys(args).some(key => !Object.hasOwn(cardDescriptor.inputSchema.properties, key))) return null
     return cardViews[args.view]
   }
   const group = Object.hasOwn(groups, name) ? groups[name] : null
-  if (group && args.view != null) return Object.hasOwn(group.views, args.view) ? group.views[args.view] : null
+  if (group && args.view != null) return typeof args.view === 'string' && Object.hasOwn(group.views, args.view) ? group.views[args.view] : null
   if (byName.has(name)) return name
   return group ? Object.values(group.views)[0] : null
+}
+
+export function metricRoute(name, args, resolved = resolveTool(name, args)) {
+  if (typeof name !== 'string' || (!toolNames.includes(name) && !byName.has(name))) return {tool: 'unknown', view: '-'}
+  if (name === feedbackName || !resolved) return {tool: name, view: '-'}
+  const views = name === cardTool.name ? cardViews : Object.hasOwn(groups, name) ? groups[name].views : null
+  const match = choices => Object.keys(choices).find(view => choices[view] === resolved)
+  const view = views ? match(views) : Object.values(groups).map(group => match(group.views)).find(Boolean)
+  return {tool: name, view: view ?? '-'}
 }
 
 export function query(d, name, a = {}) {

@@ -95,7 +95,7 @@
         }
       },
       "publication": {
-        "release_notes": "ForeverLink 1.0.0 brings read-only access to your WoW Forever character in ChatGPT. Eight data tools cover character and inventory, quests and attunements, equipment upgrades, gold and auction observations, farming activity, raid readiness, completed encounters and professions. A ninth tool shows cards for character overviews and raid readiness assessments. Connect with a companion pairing code or an Armory character."
+        "release_notes": "ForeverLink 1.0.0 brings read-only access to your WoW Forever character in ChatGPT. Eight data tools cover character and inventory, quests and attunements, equipment upgrades, gold and auction observations, farming activity, raid readiness, completed encounters and professions. A ninth read-only tool shows cards for character overviews and raid readiness assessments. The feedback tool reports data gaps and tool problems without changing your character. Connect with a companion pairing code or an Armory character."
       }
     }
   }

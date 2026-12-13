@@ -14,6 +14,7 @@ import threading
 import time
 
 from forever_config import DEFAULT_CONFIG, REPO_ROOT, discover, first_player, load_config
+from feedback import pull_feedback
 import live
 import processes
 from state_files import file_lock
@@ -239,11 +240,19 @@ def run(args):
                         mark_helper(config.game)
                     except OSError as error:
                         print(f'Could not update the addon marker ({type(error).__name__})', file=sys.stderr)
+                sync_feedback()
                 stop.wait(300)
+
+        def sync_feedback():
+            try:
+                pull_feedback(config)
+            except (*UPLOAD_ERRORS, OSError, ValueError, KeyError, TypeError):
+                pass  # The Worker holds unacknowledged reports for the next pull.
 
         if args.once:
             if not refresh_snapshot(config, player, attempts=3):
                 return 1
+            sync_feedback()
         else:
             if config.official_news and not config.origin:
                 node = config.news_node or os.environ.get('FOREVER_NEWS_NODE') or shutil.which('node')

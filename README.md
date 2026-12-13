@@ -6,7 +6,7 @@
   <a href="https://github.com/hubeiqiao/foreverlink/actions/workflows/ci.yml"><img src="https://github.com/hubeiqiao/foreverlink/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="docs/assets/badges/license.svg" alt="MIT license"></a>
   <a href="addon/ForeverLink/ForeverLink.toc"><img src="docs/assets/badges/forever.svg" alt="WoW Forever 1.60, interface 16001"></a>
-  <a href="https://modelcontextprotocol.io"><img src="docs/assets/badges/mcp.svg" alt="MCP, 9 read-only tools"></a>
+  <a href="https://modelcontextprotocol.io"><img src="docs/assets/badges/mcp.svg" alt="MCP, 9 read-only tools plus feedback"></a>
   <a href="https://www.curseforge.com/wow/addons/foreverlink"><img src="docs/assets/badges/curseforge.svg" alt="ForeverLink addon on CurseForge"></a>
 </p>
 
@@ -81,10 +81,10 @@ See [real ChatGPT conversations](docs/EXAMPLES.md) ([简体中文](docs/EXAMPLES
 ## How it works
 
 <p align="center">
-  <img src="docs/assets/how-it-works@2x.png" alt="WoW Forever, with the ForeverLink addon recording your character, feeds the ForeverLink companion on your PC, which gives ChatGPT or Claude 8 read-only tools. Every answer can draw on gear and stats, bags, bank and gold, quests and reputation, professions and recipes, auctions and prices, and raid readiness. Two ways to connect: on your PC over stdio for Claude Desktop, Claude Code, Codex, Gemini CLI, Cursor and other local MCP clients, or through your own Cloudflare Worker over HTTPS and OAuth for ChatGPT and other remote MCP clients. Read-only, no memory reading, no input automation, no trades or auction posts, and other players are filtered out." width="100%">
+  <img src="docs/assets/how-it-works@2x.png" alt="WoW Forever, with the ForeverLink addon recording your character, feeds the ForeverLink companion on your PC, which gives ChatGPT or Claude 9 read-only tools. Every answer can draw on gear and stats, bags, bank and gold, quests and reputation, professions and recipes, auctions and prices, and raid readiness. Two ways to connect: on your PC over stdio for Claude Desktop, Claude Code, Codex, Gemini CLI, Cursor and other local MCP clients, or through your own Cloudflare Worker over HTTPS and OAuth for ChatGPT and other remote MCP clients. Read-only, no memory reading, no input automation, no trades or auction posts, and other players are filtered out." width="100%">
 </p>
 
-The addon writes records to the client’s local log with `C_Log`, and its saved state reaches disk on `/reload`, logout or exit. The companion tails those files, keeps one character’s records and serves them through eight data tools and a tool for character overview and raid readiness cards. Every tool is marked read-only.
+The addon writes records to the client’s local log with `C_Log`, and its saved state reaches disk on `/reload`, logout or exit. The companion tails those files, keeps one character’s records and serves them through eight data tools and a tool for character overview and raid readiness cards. A separate `send_feedback` tool reports missing, wrong or stale data and tool problems. ForeverLink never changes your character.
 
 The Armory path skips the addon. When you give a character's name and surname, the server fetches that character's public page on the official WoW Forever Armory, reads the profile data Blizzard embeds in it (gear, talents, stats, professions) and keeps a compact copy for your account. It refetches only when you ask, at most every 30 minutes, and addon data always wins where both exist.
 
@@ -112,7 +112,7 @@ English is the default for localized lookup names. Where a view supports it, pas
 ## What it sees
 
 <p align="center">
-  <a href="docs/DATA.md"><img src="docs/assets/data-layer@2x.png" alt="Ten kinds of data and 48 fields, by how each updates: 24 live in 1 to 3 seconds, 10 when you open the bank, auction house or mailbox, 1 after a boss pull, 8 within 5 minutes of /reload and 5 from installed addon catalogs. Data flows from WoW Forever to your PC, your own storage, then ChatGPT or Claude through 8 read-only tools. The companion leaves WoW chat logging alone. It reads game records from disk, and probe details and raw logs stay out of hosted payloads." width="100%"></a>
+  <a href="docs/DATA.md"><img src="docs/assets/data-layer@2x.png" alt="Ten kinds of data and 48 fields, by how each updates: 24 live in 1 to 3 seconds, 10 when you open the bank, auction house or mailbox, 1 after a boss pull, 8 within 5 minutes of /reload and 5 from installed addon catalogs. Data flows from WoW Forever to your PC, your own storage, then ChatGPT or Claude through 9 read-only tools. The companion leaves WoW chat logging alone. It reads game records from disk, and probe details and raw logs stay out of hosted payloads." width="100%"></a>
 </p>
 
 The ForeverLink addon alone covers everything in the Live, Panel open and Boss pull columns. The other addons add history, catalogs and ledgers. DungeonsForeverGear can supply gear-source labels. Its gear and BiS importer is disabled. [How data syncs](docs/DATA.md) traces six examples end to end, [supported addons](docs/ADDONS.md) lists what each one unlocks, and the [capability reference](docs/CAPABILITIES.md) gives sources, latency and gaps per field.

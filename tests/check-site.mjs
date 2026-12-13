@@ -159,9 +159,11 @@ for (const [prefix, lang, win, mac, copy] of [
     assert.match(html, /<h1>[^<]*ForeverLink[^<]*<\/h1>/)
   }
 }
+const reads = tools.filter(tool => tool.annotations.readOnlyHint).length
+assert.equal(reads, 9)
 for (const [home, guidePath, count, gameTitle, headings] of [
-  [en, '/guide', `All ${tools.length} tools are read-only`, 'WoW Forever', ['ChatGPT: add ForeverLink', 'Allow read access', 'Ask about your gear']],
-  [zh, '/zh/guide', `${tools.length} 个工具全部只读`, '《魔兽世界：无限》', ['豆包：添加 ForeverLink', '允许读取角色数据', '试着问问你的装备']],
+  [en, '/guide', 'nine read-only tools and one feedback tool', 'WoW Forever', ['ChatGPT: add ForeverLink', 'Allow read access', 'Ask about your gear']],
+  [zh, '/zh/guide', `${reads} 个只读工具和 1 个反馈工具`, '《魔兽世界：无限》', ['豆包：添加 ForeverLink', '允许读取角色数据', '试着问问你的装备']],
 ]) {
   const hero = home.split('<section class="hero">')[1].split('</section>')[0]
   const prefix = home === en ? '' : '/zh'

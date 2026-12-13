@@ -1,6 +1,10 @@
 import {DurableObject} from 'cloudflare:workers'
 import {LiveState} from '../server/live-do.mjs'
-import {dispatchMcp, normalizeUpload} from '../server/worker.mjs'
+import {dispatchMcp, measureResult, normalizeUpload} from '../server/worker.mjs'
+import {feedbackName} from '../server/feedback.mjs'
+import {background, clientFamily, startMetric} from '../server/usage-metrics.mjs'
+import {reserveFeedback} from '../server/usage-store.mjs'
+import {usageWriter} from './usage.mjs'
 import {accessLifetime, armoryTTL, boundedBody, browserTTL, byteLimit, codeTTL, day, decodeUpload, exemptAccounts, InputError, json, empty, fail, idleTTL, idleLiveInterval, liveInterval, noStore, onboardingTTL, pairLimit, pairTTL,
   pairUses, pairWindow, protocolLimit, random, rateLimited, refreshRetryTTL, refreshTTL, registry, signingKeys, questionLimit, uploadLimit, reviewOnly, scope, socketLiveLimit, uploads} from './protocol.mjs'
 
@@ -65,7 +69,7 @@ function clean(doc) {
   return doc
 }
 
-function mcpResponse(message, origin, call, noteResult) {
+function mcpResponse(message, origin, call, noteResult, metric) {
   const result = message.result
   if (call) noteResult(result)
   if (result?.tools) {
@@ -77,7 +81,9 @@ function mcpResponse(message, origin, call, noteResult) {
   for (const item of result?.contents ?? []) {
     item._meta = {...item._meta, 'openai/widgetDomain': origin, ui: {...item._meta.ui, domain: origin}}
   }
-  return new Response(JSON.stringify(message, discardIdentifiers), {
+  const body = JSON.stringify(message, discardIdentifiers)
+  measureResult(metric, message, body)
+  return new Response(body, {
     headers: {...noStore, 'Content-Type': 'application/json; charset=utf-8',
       ...(message.error || result?.isError ? {'X-Cloud-Tool-Error': '1'} : {})},
   })
@@ -575,7 +581,7 @@ export class CloudAccount extends DurableObject {
   }
 
   livePullDeadline(finish) {
-    const timer = setTimeout(() => finish(false), 2500)
+    const timer = setTimeout(() => finish('timeout'), 2500)
     return () => clearTimeout(timer)
   }
 
@@ -592,16 +598,18 @@ export class CloudAccount extends DurableObject {
       this.#pull = {id, socket, done, finish}
       try { socket.send(JSON.stringify({type: 'pull', id})) } catch { finish(false) }
       try {
-        if (!await done && this.#account()) {
+        const status = await done
+        if (status !== true && this.#account()) {
           const usage = this.#usage()
           usage.lastQuestion = Date.now()
           this.#kv.put('usage', usage)
         }
+        return status
       } finally {
         cancelDeadline()
         this.#pull = undefined
       }
-    } else await this.#pull.done
+    } else return this.#pull.done
   }
 
   async webSocketMessage(socket, message) {
@@ -789,20 +797,45 @@ export class CloudAccount extends DurableObject {
     try { message = JSON.parse(decoder.decode(await boundedBody(req, 32768))) }
     catch (error) { return empty(error instanceof InputError ? error.status : 400) }
     const call = message?.method === 'tools/call'
-    const connected = call && this.env.CLOUD_LIVE_MODE !== 'polling' && this.ctx.getWebSockets().some(socket => socket.readyState === WebSocket.OPEN)
-    const limited = await this.ctx.blockConcurrencyWhile(() => this.#admit(call ? 'read' : 'protocol', 0, this.#usage(), call && !connected))
-    if (limited) return limited
+    const feedback = call && message.params?.name === feedbackName
+    const args = message?.params?.arguments
+    const grantKey = 'grant:' + req.headers.get('X-Cloud-Grant')
+    const client = req.headers.get('X-Cloud-Client')
+    const waitUntil = pending => this.ctx.waitUntil(pending)
+    const identity = this.ctx.id.toString()
+    const metric = call && this.env.USAGE ? startMetric(message.params?.name, args && typeof args === 'object' && !Array.isArray(args) ? args : {},
+      client === 'chatgpt' || client === 'claude' ? client : this.#kv.get(grantKey)?.clientFamily ?? 'other',
+      usageWriter(this.env, identity), waitUntil) : undefined
+    const read = call && !feedback
+    const connected = read && this.env.CLOUD_LIVE_MODE !== 'polling' && this.ctx.getWebSockets().some(socket => socket.readyState === WebSocket.OPEN)
+    const limited = await this.ctx.blockConcurrencyWhile(() => this.#admit(read ? 'read' : 'protocol', 0, this.#usage(), read && !connected))
+    if (limited) {
+      metric?.finish(String(limited.status))
+      return limited
+    }
+    if (message?.method === 'initialize') {
+      const family = clientFamily(message.params?.clientInfo?.name)
+      const grant = family !== 'other' && this.#mcpAccount(req, url) && this.#kv.get(grantKey)
+      if (grant && grant.clientFamily !== family) this.#kv.put(grantKey, {...grant, clientFamily: family})
+    }
     const adapter = this.#adapter(async name => {
-      if (!account.armory && name !== 'armory' && name !== 'official_news') await this.#freshLive()
+      if (!account.armory && name !== 'armory' && name !== 'official_news') {
+        if (await this.#freshLive() === 'timeout') metric?.timedOut()
+      }
       if (!this.#mcpAccount(req, url)) throw Error('Connection ended')
     }, !account.armory)
-    return dispatchMcp(message, url.origin, adapter, undefined, reply => mcpResponse(reply, url.origin, call, result => {
+    return dispatchMcp(message, url.origin, adapter, undefined, (reply, observer) => mcpResponse(reply, url.origin, read, result => {
       if (account.armory && result && !result.isError) {
         const current = this.#account()
         if (current) {
           this.#kv.put('account', {...current, lastCall: Date.now()})
         }
       }
-    }))
+    }, observer), {metric, privateLabel: account.label, saveFeedback: row => {
+      if (!this.env.USAGE || !this.#mcpAccount(req, url)) throw Error('Feedback unavailable')
+      if (!reserveFeedback(this.#kv)) return false
+      background(waitUntil, () => usageWriter(this.env, identity, true)(row))
+      return true
+    }})
   }
 }

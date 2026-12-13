@@ -19,7 +19,7 @@ const legacyPendingOrigin = 'https://forever-mcp.invalid'
 const wranglerDir = join(root, '.wrangler')
 const wranglerCli = join(root, 'node_modules/wrangler/bin/wrangler.js')
 const demoName = 'foreverlink-demo'
-const cloudName = 'foreverlink-cloud'
+export const cloudName = 'foreverlink-cloud'
 const cloudOrigin = 'https://mcp.wowforeverlink.com'
 // Existing ChatGPT and Claude connections and saved companion configs still use the original Worker URL.
 const cloudLegacyOrigins = 'https://foreverlink-cloud.hubeiqiao.workers.dev'
@@ -150,8 +150,10 @@ export function renderCloudConfig(accountId, env = process.env, staging = false)
     durable_objects: {bindings: [
       {name: 'ACCOUNTS', class_name: 'CloudAccount'},
       {name: 'REGISTRY', class_name: 'CloudRegistry'},
+      {name: 'USAGE', class_name: 'CloudUsage'},
     ]},
-    migrations: [{tag: 'v1', new_sqlite_classes: ['CloudAccount', 'CloudRegistry']}],
+    migrations: [{tag: 'v1', new_sqlite_classes: ['CloudAccount', 'CloudRegistry']},
+      {tag: 'v2-usage', new_sqlite_classes: ['CloudUsage']}],
     triggers: {crons: ['17 * * * *']},
   }, null, 2) + '\n'
 }

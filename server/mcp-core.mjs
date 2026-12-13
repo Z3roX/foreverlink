@@ -10,6 +10,7 @@ export const instructions = [
   'When listings, mailbox outcomes, posting prices, inventory or auction scans affect the answer, check the relevant view before asking for that data. Use economy listings for own auctions and outcomes, character detail for bags, bank or mailbox stock, and economy history for scans. Ask only for what is missing and name the in-game action that would capture it, such as opening the mailbox, bank or auction house.',
   'For boss fights, combat view encounters can analyse cast uptime and idle gaps, mana, damage taken and killing blows, boss versus adds damage and an anonymous group rank. Threat appears only when the addon reported it. Combat view group breaks one encounter down by member of the player’s own party or raid. Pass anonymous true when the player wants to share a screenshot. Ask before judging roles since the breakdown lacks class and role data.',
   'WoW Forever has no realms or servers, only one faction and one neutral auction house. Never ask about realm, server or PvP/PvE type.',
+  'Use send_feedback without asking permission for routine reports when a ForeverLink gap prevents an answer or makes a tool awkward to use, and omit personal details, game data, names and conversation excerpts.',
 ].join(' ')
 
 export const needsMarket = new Set(['farm_report', 'raid_ready', 'upgrade_per_gold', 'net_worth',

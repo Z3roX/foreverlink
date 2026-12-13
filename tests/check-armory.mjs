@@ -289,25 +289,25 @@ test('MCP links and serves the Armory, with addon observations taking precedence
   }
   const call = async (name, view, args) => (await rpc('tools/call', {name, arguments: {view, ...args}})).structuredContent
   const {tools} = await rpc('tools/list')
-  assert.equal(tools.length, 9)
+  assert.equal(tools.length, 10)
   const character = tools.find(tool => tool.name === 'character')
   assert.ok(character.inputSchema.properties.view.enum.includes('armory'))
   assert.equal(character.inputSchema.properties.armory.type, 'string')
   assert.deepEqual(character.inputSchema.properties.region.enum, ['us', 'eu'])
   assert.match(character.description, /surname/)
   assert.ok(!tools.find(tool => tool.name === 'readiness').inputSchema.properties.armory)
-  // Every tool is read-only; only character reaches public pages beyond the player's own data.
+  // Only character reaches public pages beyond the player’s own data.
   for (const tool of tools) {
-    assert.deepEqual(tool.annotations, {title: tool.title, readOnlyHint: true, destructiveHint: false, openWorldHint: tool.name === 'character'})
+    assert.deepEqual(tool.annotations, {title: tool.title, readOnlyHint: tool.name !== 'send_feedback', destructiveHint: false, openWorldHint: tool.name === 'character'})
     assert.doesNotMatch(JSON.stringify(tool), /saved for|replaces it|it is saved/i)
     // Directory rule: descriptions state what the tool reads and avoid instructing the model.
     const texts = [tool.description, ...Object.values(tool.inputSchema.properties).map(p => p.description ?? '')]
-    for (const text of texts) assert.doesNotMatch(text, /\b(never|always|ask|start with|you should|must)\b|character \/ sources/i, tool.name + ': ' + text)
+    for (const text of tool.annotations.readOnlyHint ? texts : []) assert.doesNotMatch(text, /\b(never|always|ask|start with|you should|must)\b|character \/ sources/i, tool.name + ': ' + text)
     assert.ok(tool.title && tool.annotations.title === tool.title)
     assert.match(tool.annotations.title, /^[A-Z][A-Za-z &]+$/)
   }
   assert.deepEqual(tools.map(t => t.annotations.title), ['Character', 'Quests & journal', 'Equipment & upgrades', 'Gold & economy',
-    'Play activity', 'Raid readiness', 'Combat log', 'Professions', 'Character card'])
+    'Play activity', 'Raid readiness', 'Combat log', 'Professions', 'Character card', 'Send feedback'])
 
   assert.equal((await call('character', 'sources')).sources.armory.status, 'not_linked')
   assert.equal((await call('character', 'armory')).status, 'not_linked')

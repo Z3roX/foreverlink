@@ -9,6 +9,8 @@ import {primeGearIndex} from './gear-tools.mjs'
 import {ArmoryCache, loadArmory, migrateArmoryRecord} from './armory.mjs'
 import {COMBAT_RECORD_BYTES, RAID_RECORD_BYTES, combatRecord, projectMarket, raidRecord} from './live-schema.mjs'
 import {REFERENCE_OBJECT, cachedReference, needsReference, referenceRegion, refreshReferencePrices} from './reference-prices.mjs'
+import {reserveFeedback, UsageStore} from './usage-store.mjs'
+import {accountHash, background, utcDay} from './usage-metrics.mjs'
 
 const generation = (d, kind) => Number.isSafeInteger(d?.generation) ? (d.generation < 1e11 ? d.generation * 1000 : d.generation)
   : Date.parse(kind === 'catalog' ? d?.as_of : Object.values(d?.savedUTC || {}).sort().at(-1)) || 0
@@ -96,6 +98,36 @@ function applyCaptureDelta(content, delta) {
 // One strongly consistent copy of the live state. Workers KV can lag up to 60 s between
 // locations and allows 1,000 writes a day on the Free plan, so live state lives here.
 export class LiveState extends DurableObject {
+  #usageStore
+  #usageDay
+
+  #usage() { return this.#usageStore ??= new UsageStore(this.ctx.storage) }
+
+  #pruneUsage() {
+    const day = utcDay()
+    if (this.#usageDay === day) return
+    this.#usage().prune()
+    this.#usageDay = day
+  }
+
+  recordCallMetric(row, hash) {
+    this.#pruneUsage()
+    this.#usage().record(row, hash)
+  }
+
+  queueFeedback(row) {
+    if (!reserveFeedback(this.ctx.storage.kv)) return false
+    background(pending => this.ctx.waitUntil(pending), async () => {
+      const hash = await accountHash(this.env.USAGE_SALT ?? this.env.WRITE_TOKEN, this.env.OAUTH_OWNER_ID ?? 'owner', 'feedback')
+      this.#pruneUsage()
+      this.#usage().save(row, hash)
+    })
+    return true
+  }
+
+  pendingFeedback() { this.#pruneUsage(); return this.#usage().pending() }
+  acknowledgeFeedback(ids) { this.#usage().acknowledge(ids) }
+
   constructor(ctx, env) {
     super(ctx, env)
     this.documents = new Map()

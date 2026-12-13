@@ -1,5 +1,5 @@
 import { OAuthProvider } from '@cloudflare/workers-oauth-provider'
-import snapshotWorker, { handleMcp } from './worker.mjs'
+import snapshotWorker, { feedbackRelay, handleMcp } from './worker.mjs'
 import {iconPath, iconResponse} from './icons.mjs'
 export { LiveState } from './live-do.mjs'
 import {REFERENCE_OBJECT} from './reference-prices.mjs'
@@ -182,9 +182,9 @@ export default {
     if (url.origin !== env.OAUTH_ORIGIN) return new Response(null, {status: 404})
     const icon = iconResponse(request.method, url.pathname)
     if (icon) return icon
-    if (url.pathname === '/snapshot' || url.pathname === '/live' || url.pathname === '/live/market' || url.pathname === '/questdb') return snapshotWorker.fetch(request, env)
+    if (url.pathname === '/snapshot' || url.pathname === '/live' || url.pathname === '/live/market' || url.pathname === '/questdb' || url.pathname === feedbackRelay) return snapshotWorker.fetch(request, env, ctx)
     if (url.pathname === '/mcp' && env.READ_TOKEN?.length >= 32 && request.headers.get('Authorization') === 'Bearer ' + env.READ_TOKEN) {
-      return snapshotWorker.fetch(request, env)
+      return snapshotWorker.fetch(request, env, ctx)
     }
     const redirectUri = env.CHATGPT_REDIRECT_URI || chatgptRedirect
     let redirect
@@ -195,7 +195,7 @@ export default {
     const provider = new OAuthProvider({
       apiRoute: '/mcp',
       apiHandler: {fetch: (req, bindings, context) => context.auth?.scope.includes(readScope)
-        ? handleMcp(req, bindings)
+        ? handleMcp(req, bindings, undefined, context)
         : new Response(null, {status: 403})},
       defaultHandler: authorize(redirectUri, redirect),
       authorizeEndpoint: '/authorize',

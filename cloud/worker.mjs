@@ -13,6 +13,8 @@ import {accountStub, bearer, bodyFields, clientNetwork, codeTTL, connectTTL, cre
 export {CloudAccount} from './account.mjs'
 export {LiveState} from '../server/live-do.mjs'
 export {CloudRegistry} from './registry.mjs'
+export {CloudUsage} from './usage.mjs'
+import {clientFamily} from '../server/usage-metrics.mjs'
 
 const clientMethods = ['none', 'client_secret_basic', 'client_secret_post']
 const pageHeaders = {
@@ -941,6 +943,7 @@ async function data(req, env, url) {
     body: req.method === 'GET' || req.method === 'HEAD' ? null : req.body,
     // Keep payload streaming at the edge. The account bounds, decodes and validates it once.
     headers: {'X-Cloud-Hash': proof.hash, 'X-Cloud-Grant': proof.grant, ...owner, 'X-Cloud-Encoding': encoding,
+      ...(isMcp ? {'X-Cloud-Client': clientFamily(req.headers.get('User-Agent'))} : {}),
       'X-Cloud-Checkpoint': req.headers.get('X-ForeverLink-Live-Checkpoint') === '1' ? '1' : '0',
       'X-Cloud-Game-Closed': req.headers.get('X-ForeverLink-Game-Closed') === '1' ? '1' : '0'},
   }))

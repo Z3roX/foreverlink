@@ -1,14 +1,17 @@
 import {assembleState, callTool, instructions, serverInfo} from './mcp-core.mjs'
-import {loadCatalog, query, resolveTool, tools} from './tool-query.mjs'
+import {loadCatalog, query, resolveTool, toolNames, tools} from './tool-query.mjs'
 import {cardResources, readCardResource, returnsCharacterCard} from './character-card.mjs'
 import {iconResponse, serverIcons} from './icons.mjs'
 import {loadArmory} from './armory.mjs'
 import {projectCatalog, projectLive, projectMarket, projectSnapshot} from './live-schema.mjs'
+import {feedbackName, submitFeedback} from './feedback.mjs'
+import {accountHash, byteLength, clientFamily, outcomeOf, startMetric, timeoutError, usageObject} from './usage-metrics.mjs'
 
 const MAX_LIVE_BYTES = 4 << 20
 const MAX_CATALOG_BYTES = 8 << 20
 const MAX_SNAPSHOT_BYTES = 16 << 20
 const liveStub = env => env.LIVE.get(env.LIVE.idFromName('owner'))
+const usageStub = env => env.LIVE.get(env.LIVE.idFromName(usageObject))
 const record = d => d !== null && typeof d === 'object' && !Array.isArray(d)
 const idKey = id => typeof id === 'string' && /^[\w-]{1,64}$/.test(id)
 const optional = (value, check) => value == null || check(value)
@@ -32,17 +35,29 @@ const validCatalog = d => record(d.quests) && Object.values(d.quests).every(reco
 
 export {query}
 
-export default {async fetch(req, env) {
+export const feedbackRelay = '/feedback/pending'
+export default {async fetch(req, env, ctx) {
   const path = new URL(req.url).pathname
   const icon = iconResponse(req.method, path)
   if (icon) return icon
   const market = path === '/live/market'
-  const write = ['/snapshot', '/live', '/live/market', '/questdb'].includes(path) && req.method === 'PUT'
+  const write = path === feedbackRelay || (['/snapshot', '/live', '/live/market', '/questdb'].includes(path) && req.method === 'PUT')
   const key = write ? env.WRITE_TOKEN : env.READ_TOKEN
   if (!key || key.length < 32 || env.WRITE_TOKEN === env.READ_TOKEN || req.headers.get('Authorization') !== 'Bearer ' + key) {
     return new Response(null, {status: 401})
   }
-  if (!write) return handleMcp(req, env)
+  if (!write) return handleMcp(req, env, undefined, ctx)
+  if (path === feedbackRelay) {
+    if (!env.LIVE) return new Response(null, {status: 404})
+    if (req.method === 'GET') return Response.json(await usageStub(env).pendingFeedback(), {headers: {'Cache-Control': 'no-store'}})
+    if (req.method !== 'DELETE') return new Response(null, {status: 405, headers: {Allow: 'GET, DELETE'}})
+    let ids
+    try { ids = await readBoundedJson(req, 1024) } catch { return new Response(null, {status: 400}) }
+    if (ids instanceof Response) return ids
+    if (!Array.isArray(ids) || ids.length > 20 || !ids.every(id => Number.isSafeInteger(id) && id > 0)) return new Response(null, {status: 400})
+    await usageStub(env).acknowledgeFeedback(ids)
+    return new Response(null, {status: 204})
+  }
   const body = await req.arrayBuffer()
   const max = path === '/snapshot' ? MAX_SNAPSHOT_BYTES : path === '/questdb' ? MAX_CATALOG_BYTES : MAX_LIVE_BYTES
   if (body.byteLength > max) return new Response(null, {status: 413})
@@ -87,26 +102,49 @@ async function readBoundedJson(req, limit) {
   return JSON.parse(new TextDecoder().decode(buffer.subarray(0, size)))
 }
 
-export async function handleMcp(req, env, demo) {
+export async function handleMcp(req, env, demo, ctx) {
   const url = new URL(req.url)
   if (url.pathname !== '/mcp' || req.method !== 'POST') return new Response(null, {status: 405, headers: {Allow: 'POST'}})
   let m
   try { m = demo ? await readBoundedJson(req, 32 * 1024) : await req.json() }
   catch { return new Response(null, {status: 400}) }
-  return dispatchMcp(m, url.origin, env, demo)
+  const options = !demo && m?.method === 'tools/call' && env.LIVE ? {
+    metric: startMetric(m.params?.name, record(m.params?.arguments) ? m.params.arguments : {},
+      clientFamily(req.headers.get('User-Agent')), async row => {
+        const hash = await accountHash(env.USAGE_SALT ?? env.WRITE_TOKEN, env.OAUTH_OWNER_ID ?? 'owner', `usage:${row.day}`)
+        await usageStub(env).recordCallMetric(row, hash)
+      }, pending => ctx?.waitUntil(pending)),
+    saveFeedback: row => usageStub(env).queueFeedback(row),
+  } : undefined
+  return dispatchMcp(m, url.origin, env, demo, undefined, options)
 }
 
-export async function dispatchMcp(m, origin, env, demo, format) {
+export function measureResult(metric, message, body) {
+  if (metric) {
+    const bytes = message.result === undefined ? 0 : byteLength(body.slice(body.indexOf(',"result":') + 10, -1))
+    metric.finish(outcomeOf(message), bytes)
+  }
+}
+
+export async function dispatchMcp(m, origin, env, demo, format, {metric, saveFeedback, privateLabel} = {}) {
   if (m instanceof Response) return m
   if (demo && (!record(m) || typeof m.method !== 'string')) return new Response(null, {status: 400})
-  if (m?.id === undefined) return new Response(null, {status: 202})
+  if (m?.id === undefined) {
+    metric?.finish('-32600')
+    return new Response(null, {status: 202})
+  }
   if (m.id !== null && !Number.isFinite(m.id) && (typeof m.id !== 'string' || m.id.length > 128)) {
     const invalid = {jsonrpc: '2.0', id: null, error: {code: -32600, message: 'Invalid request ID'}}
+    metric?.finish('-32600')
     return format ? format(invalid) : Response.json(invalid)
   }
   const reply = x => {
     const message = {jsonrpc: '2.0', id: m.id, ...x}
-    return format ? format(message) : Response.json(message, {headers: {'Cache-Control': 'no-store'}})
+    if (format) return format(message, metric)
+    if (!metric) return Response.json(message, {headers: {'Cache-Control': 'no-store'}})
+    const body = JSON.stringify(message)
+    measureResult(metric, message, body)
+    return new Response(body, {headers: {'Content-Type': 'application/json', 'Cache-Control': 'no-store'}})
   }
   let result = {}
   if (m.method === 'initialize') result = {
@@ -122,6 +160,9 @@ export async function dispatchMcp(m, origin, env, demo, format) {
   }
   else if (m.method === 'tools/call') {
     const args = record(m.params?.arguments) ? m.params.arguments : {}
+    if (m.params?.name === feedbackName) return reply(await submitFeedback(args, {
+      toolNames, serverVersion: serverInfo.version, demo: Boolean(demo), save: saveFeedback, privateLabel,
+    }))
     if (demo && (typeof m.params?.name !== 'string' || (args.view != null && typeof args.view !== 'string'))) {
       return reply({error: {code: -32602, message: 'Unknown tool or view'}})
     }
@@ -141,7 +182,11 @@ export async function dispatchMcp(m, origin, env, demo, format) {
         }, {hasAddon: Boolean(snapshot?.characters?.length), renderCard})
         result = callTool(name, args, {...assembleState(snapshot, null, catalog), armory}, undefined, {renderCard})
       }
-    } catch {
+    } catch (error) {
+      if (timeoutError(error)) {
+        metric?.finish('timeout')
+        metric = undefined
+      }
       return reply({error: {code: -32602, message: 'Check snapshot, character and arguments'}})
     }
   } else if (m.method !== 'ping') return reply({error: {code: -32601, message: 'Unknown method'}})

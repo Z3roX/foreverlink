@@ -51,7 +51,18 @@ const options = {
   modulesRoot: folder,
   modules: [
     {type: 'ESModule', path: resolve(folder, 'inspect.mjs'), contents: `
-      import worker, {CloudAccount as Account, CloudRegistry as Registry, LiveState} from './worker.js'
+      import worker, {CloudAccount as Account, CloudRegistry as Registry, CloudUsage as Usage, LiveState} from './worker.js'
+      export class CloudUsage extends Usage {
+        usageRows() {
+          return Object.fromEntries(['daily_calls', 'daily_accounts', 'feedback'].map(table =>
+            [table, this.ctx.storage.sql.exec('SELECT * FROM ' + table).toArray()]))
+        }
+        seedExpired() {
+          const old = Math.floor(Date.now() / 86400000) - 31
+          this.ctx.storage.sql.exec('INSERT INTO daily_accounts VALUES (?, ?)', old, 'expired')
+        }
+        pruneForTest() { return super.alarm() }
+      }
       export default {
         ...worker,
         async fetch(req, env, ctx) {
@@ -319,15 +330,54 @@ async function runtime(run, vars = {}, extra = {}) {
   }
   const account = async id => (await mf.getDurableObjectNamespace('ACCOUNTS')).getByName(id)
   const registry = async () => (await mf.getDurableObjectNamespace('REGISTRY')).getByName('cloud-control-v1')
+  const usage = async () => (await mf.getDurableObjectNamespace('USAGE')).getByName('usage')
   try {
     const reconfigure = overrides => mf.setOptions(convertV4MiniflareOptions({
       ...config, bindings: {...config.bindings, ...overrides},
     }))
-    await run({at, request, reconfigure, post, fieldPost, signUp, pair, put, mcp, register, flow, submit, preview, confirm, approve, callbackCode, exchange, refresh, link, account, registry})
+    await run({at, request, reconfigure, post, fieldPost, signUp, pair, put, mcp, register, flow, submit, preview, confirm, approve, callbackCode, exchange, refresh, link, account, registry, usage})
   } finally { await mf.dispose() }
 }
 
 if (!process.argv.includes('--review-only')) {
+await runtime(async f => {
+  const a = await f.signUp()
+  const b = await f.signUp()
+  await f.put('/snapshot', a.upload_token, fixtures.a)
+  await f.put('/snapshot', b.upload_token, fixtures.b)
+  const app = await (await f.register(callbacks[0])).json()
+  const first = (await f.link(a, app)).access_token
+  const second = (await f.link(b, app)).access_token
+  await f.mcp(first, 'initialize', {clientInfo: {name: 'ChatGPT fixture'}})
+  const feedback = {kind: 'missing_data', tool: 'character', view: 'detail', message: 'The requested section was unavailable.'}
+  const send = (token, args = feedback) => f.mcp(token, 'tools/call', {name: 'send_feedback', arguments: args}).then(response => response.json())
+  assert.equal((await send(first, {...feedback, view: 'fixture@example.invalid'})).error.code, -32602)
+  for (let i = 0; i < 10; i++) assert.match((await send(first, {...feedback, message: `Fixture gap ${i}`})).result.content[0].text, /accepted/)
+  assert.equal((await send(first)).error.code, -32029)
+  assert.match((await send(second)).result.content[0].text, /accepted/)
+  const rpc = (token, view) => f.mcp(token, 'tools/call', {name: 'character', arguments: {view}}).then(response => response.json())
+  const query = await rpc(first, 'overview')
+  assert.equal(query.result.structuredContent.characters[0].id, 'fixture-a')
+  assert.equal((await rpc(second, 'private fixture string')).error.code, -32602)
+  const stub = await f.usage()
+  let rows
+  for (let i = 0; i < 50; i++) {
+    rows = await stub.usageRows()
+    if (rows.feedback.length === 11 && rows.daily_calls.reduce((n, row) => n + row.calls, 0) === 15) break
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+  assert.equal(rows.feedback.length, 11)
+  assert.equal(rows.daily_accounts.length, 2)
+  assert.equal(new Set(rows.feedback.map(row => row.account_hash)).size, 2)
+  assert.equal(rows.daily_calls.reduce((n, row) => n + row.calls, 0), 15)
+  assert.ok(rows.daily_calls.some(row => row.tool === 'send_feedback' && row.view === '-' && row.outcome === '-32029'))
+  assert.ok(rows.daily_calls.some(row => row.tool === 'character' && row.view === 'overview' && row.client === 'chatgpt' && row.result_bytes > 0))
+  assert.doesNotMatch(JSON.stringify(rows), /fixture-a|fixture-b|private fixture string|fixture@example/)
+  await stub.seedExpired()
+  await stub.pruneForTest()
+  assert.equal((await stub.usageRows()).daily_accounts.length, 2)
+}, {}, {durableObjects: {...options.durableObjects, USAGE: {className: 'CloudUsage', useSQLite: true}}})
+
 await runtime(async f => {
   await checkIconRoutes(f.request)
   for (const policy of ['/privacy', '/terms', '/support', '/']) {
@@ -447,10 +497,10 @@ await runtime(async f => {
   assert.equal((await f.mcp(a.upload_token, 'tools/list')).status, 401)
   assert.equal((await f.put('/snapshot', tokens.access_token, fixtures.a)).status, 401)
   const list = await (await f.mcp(tokens.access_token, 'tools/list')).json()
-  assert.equal(list.result.tools.length, 9)
+  assert.equal(list.result.tools.length, 10)
   for (const tool of list.result.tools) {
     assert.ok(tool.title)
-    assert.equal(tool.annotations.readOnlyHint, true)
+    assert.equal(tool.annotations.readOnlyHint, tool.name !== 'send_feedback')
     assert.deepEqual(tool.securitySchemes, [{type: 'oauth2', scopes: ['mcp:read']}])
     assert.deepEqual(tool._meta.securitySchemes, tool.securitySchemes)
   }
@@ -2796,7 +2846,7 @@ await test('Armory-only account exchanges a PKCE code and answers tools from the
   assert.ok(stored.data.account.receipt && stored.data.account.armory)
   assert.ok(stored.tables.includes('live'))
   const list = await (await f.mcp(tokens.access_token, 'tools/list')).json()
-  assert.equal(list.result.tools.length, 9)
+  assert.equal(list.result.tools.length, 10)
   const call = async (name, args) => (await (await f.mcp(tokens.access_token, 'tools/call', {name, arguments: args})).json()).result
   const armory = (await call('character', {view: 'armory'})).structuredContent
   assert.deepEqual([armory.status, armory.source, armory.data.level, armory.data.gear[0].name], ['known', 'armory', 60, 'Fixture Bow'])

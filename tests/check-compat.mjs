@@ -51,7 +51,7 @@ test('tools/call accepts every shipped name and tools/list advertises the curren
   }
   const {tools} = await rpc('tools/list')
   assert.deepEqual(tools.map(tool => tool.name),
-    ['character', 'journal', 'equipment', 'economy', 'activity', 'readiness', 'combat', 'professions', 'character_card'])
+    ['character', 'journal', 'equipment', 'economy', 'activity', 'readiness', 'combat', 'professions', 'character_card', 'send_feedback'])
 })
 
 test('cached widget URIs still resolve and fresh clients only mount character_card', async () => {

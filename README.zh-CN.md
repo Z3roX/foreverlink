@@ -6,7 +6,7 @@
   <a href="https://github.com/hubeiqiao/foreverlink/actions/workflows/ci.yml"><img src="https://github.com/hubeiqiao/foreverlink/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="docs/assets/badges/license.svg" alt="MIT 许可证"></a>
   <a href="addon/ForeverLink/ForeverLink.toc"><img src="docs/assets/badges/forever.svg" alt="魔兽世界：无限 1.60，界面版本 16001"></a>
-  <a href="https://modelcontextprotocol.io"><img src="docs/assets/badges/mcp.svg" alt="MCP，9 个只读工具"></a>
+  <a href="https://modelcontextprotocol.io"><img src="docs/assets/badges/mcp.svg" alt="MCP，9 个只读工具和 1 个反馈工具"></a>
   <a href="https://www.curseforge.com/wow/addons/foreverlink"><img src="docs/assets/badges/curseforge.svg" alt="CurseForge 上的 ForeverLink 插件"></a>
 </p>
 
@@ -81,10 +81,10 @@ https://github.com/user-attachments/assets/9fe9014c-0eaf-4876-add5-532d7f06450b
 ## 工作原理
 
 <p align="center">
-  <img src="docs/assets/how-it-works@2x.png" alt="魔兽世界：无限 中的 ForeverLink 插件记录你的角色，交给你电脑上的 ForeverLink 客户端，再由它向 ChatGPT 或 Claude 提供 8 个只读工具。每个回答都可以用到装备与属性、背包银行与金币、任务与声望、专业与配方、拍卖与价格，以及团本准备情况。两种连接方式：在你的电脑上通过 stdio 连接 Claude Desktop、Claude Code、Codex、Gemini CLI、Cursor 等本地 MCP 客户端；或通过你自己的 Cloudflare Worker，以 HTTPS 和 OAuth 连接 ChatGPT 等远程 MCP 客户端。只读，不读内存，不自动操作，不交易也不上架拍卖，并过滤其他玩家的信息。" width="100%">
+  <img src="docs/assets/how-it-works@2x.png" alt="魔兽世界：无限 中的 ForeverLink 插件记录你的角色，交给你电脑上的 ForeverLink 客户端，再由它向 ChatGPT 或 Claude 提供 9 个只读工具。每个回答都可以用到装备与属性、背包银行与金币、任务与声望、专业与配方、拍卖与价格，以及团本准备情况。两种连接方式：在你的电脑上通过 stdio 连接 Claude Desktop、Claude Code、Codex、Gemini CLI、Cursor 等本地 MCP 客户端；或通过你自己的 Cloudflare Worker，以 HTTPS 和 OAuth 连接 ChatGPT 等远程 MCP 客户端。只读，不读内存，不自动操作，不交易也不上架拍卖，并过滤其他玩家的信息。" width="100%">
 </p>
 
-插件用 `C_Log` 把记录写进客户端的本地日志，它保存的状态会在 `/reload`、登出或退出游戏时写入硬盘。ForeverLink 客户端持续读取这些文件，只保留一个角色的记录，并通过八个数据工具提供查询，另有一个工具用于显示角色概览和团本准备卡片。每个工具都标记为只读。
+插件用 `C_Log` 把记录写进客户端的本地日志，它保存的状态会在 `/reload`、登出或退出游戏时写入硬盘。ForeverLink 客户端持续读取这些文件，只保留一个角色的记录，并通过八个数据工具提供查询，另有一个工具用于显示角色概览和团本准备卡片。另有 `send_feedback` 工具，用于报告数据缺失、错误、过期或工具使用问题。ForeverLink 不会改变你的角色。
 
 英雄榜这条路不经过插件。你给出角色的名字和姓氏后，服务器会打开这个角色在魔兽世界：无限官方英雄榜上的公开页面，读取暴雪嵌在页面里的角色数据（装备、天赋、属性、专业），为你的账户保存一份精简副本。只有你提问时才会重新读取，最多 30 分钟一次；插件和英雄榜都有的数据以插件为准。
 
@@ -110,7 +110,7 @@ https://github.com/user-attachments/assets/9fe9014c-0eaf-4876-add5-532d7f06450b
 ## 能看到什么
 
 <p align="center">
-  <a href="docs/DATA.md"><img src="docs/assets/data-layer@2x.png" alt="十类数据、48 个字段，按更新方式划分：24 个实时更新（1 到 3 秒），10 个在打开银行、拍卖行或邮箱时更新，1 个在首领战结束后更新，8 个在 /reload 后 5 分钟内更新，5 个来自已安装插件的目录。数据从《魔兽世界：无限》到你的电脑，再到你自己的存储，然后通过 8 个只读工具交给 ChatGPT 或 Claude。ForeverLink 客户端保留游戏现有的聊天记录设置，从磁盘读取游戏记录。探测详情和原始日志不会上传。" width="100%"></a>
+  <a href="docs/DATA.md"><img src="docs/assets/data-layer@2x.png" alt="十类数据、48 个字段，按更新方式划分：24 个实时更新（1 到 3 秒），10 个在打开银行、拍卖行或邮箱时更新，1 个在首领战结束后更新，8 个在 /reload 后 5 分钟内更新，5 个来自已安装插件的目录。数据从《魔兽世界：无限》到你的电脑，再到你自己的存储，然后通过 9 个只读工具交给 ChatGPT 或 Claude。ForeverLink 客户端保留游戏现有的聊天记录设置，从磁盘读取游戏记录。探测详情和原始日志不会上传。" width="100%"></a>
 </p>
 
 只装 ForeverLink 插件，就能覆盖“Live”“Panel open”和“Boss pull”三列的全部内容。其他插件补充历史记录、数据目录和账本。DungeonsForeverGear 可提供装备来源名称，其装备数据和 BiS 导入功能已停用。[数据如何同步](docs/DATA.md)从头到尾追踪了六个例子，[支持的插件](docs/ADDONS.md)列出每个插件能解锁什么，[能力参考](docs/CAPABILITIES.md)给出每个字段的来源、延迟和缺口。

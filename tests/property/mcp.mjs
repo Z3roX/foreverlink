@@ -39,7 +39,7 @@ function walk(value, parent, path = '') {
 
 test('observed_or_unknown and checkout_contract across all advertised views and aliases', () => {
   const random = rng(49394), seen = new Set()
-  assert.equal(tools.length, 9)
+  assert.equal(tools.length, 10)
   for (let i = 0; i < 20; i++) {
     const f = sample(i)
     const c = f.live.characters[f.id]
@@ -47,7 +47,7 @@ test('observed_or_unknown and checkout_contract across all advertised views and 
       if (random(3) === 0) delete c.sections[key]
     }
     const params = {item: '2453', quest: '90001', instance: 'Barrow Deeps', limit: 4}
-    for (const t of tools) for (const view of t.inputSchema.properties.view.enum) {
+    for (const t of tools) for (const view of t.inputSchema.properties.view.enum ?? []) {
       const legacy = resolveTool(t.name, {view})
       assert.ok(legacy)
       assert.equal(resolveTool(legacy, {}), legacy)
@@ -66,7 +66,7 @@ test('unknown branches keep a null value and its reason after removing source do
   for (let i = 0; i < 20; i++) {
     const f = sample(i)
     for (const field of ['live', 'db', 'gear', 'farm', 'combat', 'snapshot']) if (random(2) || i === 0) f[field] = null
-    for (const group of tools) for (const view of group.inputSchema.properties.view.enum) {
+    for (const group of tools) for (const view of group.inputSchema.properties.view.enum ?? []) {
       const key = resolveTool(group.name, {view})
       const out = call(f, key, {item: '2453', quest: '90001', instance: 'Barrow Deeps'})
       const result = buildToolResult(out, evidenceFor(key, out, f, f.id)).structuredContent
@@ -101,7 +101,7 @@ test('excluded instances never leak as actionable results from any tool view', (
     f.news = {posts: [{author_role: 'blue', posted_at: new Date((NOW - 10) * 1000).toISOString(),
       title: 'Synthetic raid changes', url: 'https://us.forums.blizzard.com/en/wow/t/987654321/1',
       changes: [{text: alias + ' is available', tags: ['hunter']}, {text: 'Test class tuning', tags: ['hunter']}]}]}
-    for (const {name, inputSchema} of tools) for (const view of inputSchema.properties.view.enum) {
+    for (const {name, inputSchema} of tools) for (const view of inputSchema.properties.view.enum ?? []) {
       const key = resolveTool(name, {view})
       check(call(f, key, {quest: alias, item: '2453', instance: alias}))
       check(call(f, key, {quest: '90001', item: '2453'}))

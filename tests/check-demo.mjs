@@ -61,15 +61,15 @@ try {
   for (const key of [tool => tool._meta?.ui?.resourceUri, tool => tool._meta?.['openai/outputTemplate']]) {
     assert.deepEqual(tools.filter(key).map(tool => tool.name), ['character_card'], 'only the card tool may mount a widget')
   }
-  assert.deepEqual(tools.map(t => t.name), ['character', 'journal', 'equipment', 'economy', 'activity', 'readiness', 'combat', 'professions', 'character_card'])
+  assert.deepEqual(tools.map(t => t.name), ['character', 'journal', 'equipment', 'economy', 'activity', 'readiness', 'combat', 'professions', 'character_card', 'send_feedback'])
   const views = [
     'sources overview detail status talents pvp armory', 'quests chain attunements standing reputation next news',
     'upgrades value', 'wealth income price history listings flips craft', 'farm dungeon', 'raid loadout',
     'encounters group', 'recipes', 'overview raid',
   ]
-  assert.deepEqual(tools.map(t => t.inputSchema.properties.view.enum), views.map(v => v.split(' ')))
+  assert.deepEqual(tools.filter(t => t.annotations.readOnlyHint).map(t => t.inputSchema.properties.view.enum), views.map(v => v.split(' ')))
   for (const tool of tools) {
-    assert.deepEqual(tool.annotations, {title: tool.title, readOnlyHint: true, destructiveHint: false,
+    assert.deepEqual(tool.annotations, {title: tool.title, readOnlyHint: tool.name !== 'send_feedback', destructiveHint: false,
       openWorldHint: tool.name === 'character'})
     assert.match(tool.description, /synthetic sample character/)
     assert.match(tool.description, /https:\/\/github\.com\/hubeiqiao\/foreverlink/)
@@ -101,7 +101,7 @@ try {
     await assert.rejects(client.callTool({name: 'character_card', arguments: args}), /Unknown tool or view/)
   }
   const samples = {}
-  for (const tool of tools) for (const view of tool.inputSchema.properties.view.enum) {
+  for (const tool of tools) for (const view of tool.inputSchema.properties.view.enum ?? []) {
     const args = {view, ...(view === 'raid' ? {instance: 'Onyxia'} : {}), ...(view === 'chain' ? {quest: '5121'} : {}),
       ...(['price', 'history'].includes(view) ? {item: '16000'} : {})}
     const result = await client.callTool({name: tool.name, arguments: args})
@@ -115,7 +115,8 @@ try {
   }
   assert.ok(Buffer.byteLength(JSON.stringify(samples.sources)) < 8 * 1024, 'sources structured result budget')
   const {src, as_of, why, ...availableViews} = samples.sources.tools
-  assert.deepEqual(availableViews, Object.fromEntries(tools.map((tool, i) => [tool.name, views[i].split(' ')])))
+  assert.deepEqual(availableViews, Object.fromEntries(tools.filter(tool => tool.annotations.readOnlyHint)
+    .map((tool, i) => [tool.name, views[i].split(' ')])))
   assert.equal(needsMarket.has('whoami'), false)
   const targeted = (await client.callTool({name: 'equipment',
     arguments: {view: 'upgrades', slot: 'trinket', perSlot: 1}})).structuredContent

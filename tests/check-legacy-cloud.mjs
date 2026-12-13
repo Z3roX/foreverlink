@@ -74,6 +74,7 @@ else {
   // and moving both widget template declarations to character_card change only initialize and tools/list.
   // The character detail hearthstone and travel sections and their guidance change only tools/list in both fixtures.
   // Collapsing the card when a tool result carries no card changes only the widget resource read.
-  assert.equal(hash, '1ead1a3f9cad24de3211c7ad90b5cb66cab9bb232cf53f90553d91a221d3cfa8')
+  // Feedback adds one descriptor and one instructions sentence, changing only tools/list and initialize.
+  assert.equal(hash, '9e6cbb1bab58ad786330954258da05f6d04e06691fe6db9518ca12226c99a1b6')
   console.log('Self-host and demo status, headers and response bytes match the expected wire contract.')
 }

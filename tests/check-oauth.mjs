@@ -233,7 +233,24 @@ try {
     console.log(`Large market: two 7000-item scans (${bytes} bytes). Heartbeat changed 2 rows, new scan changed ${scanWrites} rows.`)
   }
   const listed = await (await post('/mcp', {jsonrpc:'2.0', id:2, method:'tools/list'}, authHeaders)).json()
-  assert.deepEqual(listed.result.tools.map(t => t.name), ['character', 'journal', 'equipment', 'economy', 'activity', 'readiness', 'combat', 'professions', 'character_card'])
+  assert.deepEqual(listed.result.tools.map(t => t.name), ['character', 'journal', 'equipment', 'economy', 'activity', 'readiness', 'combat', 'professions', 'character_card', 'send_feedback'])
+  const feedback = await (await post('/mcp', {jsonrpc: '2.0', id: 1, method: 'tools/call', params: {
+    name: 'send_feedback', arguments: {kind: 'tool_problem', message: 'Fixture issue for self-host relay.'},
+  }}, authHeaders)).json()
+  assert.match(feedback.result.content[0].text, /accepted/)
+  const relayHeaders = {Authorization: 'Bearer ' + write}
+  assert.equal((await get('/feedback/pending', {headers: authHeaders})).status, 401)
+  let pending = []
+  for (let i = 0; i < 50 && !pending.length; i++) {
+    const response = await get('/feedback/pending', {headers: relayHeaders})
+    pending = await response.json()
+    if (!pending.length) await new Promise(resolve => setTimeout(resolve, 10))
+  }
+  assert.equal(pending[0].message, 'Fixture issue for self-host relay.')
+  assert.match(pending[0].accountHash, /^[\da-f]{64}$/)
+  assert.equal((await get('/feedback/pending', {method: 'DELETE', headers: relayHeaders,
+    body: JSON.stringify(pending.map(row => row.id))})).status, 204)
+  assert.deepEqual(await (await get('/feedback/pending', {headers: relayHeaders})).json(), [])
   const cardTool = listed.result.tools.find(tool => tool.name === 'character_card')
   const listedResources = await (await post('/mcp',
     {jsonrpc: '2.0', id: 1, method: 'resources/list'}, authHeaders)).json()

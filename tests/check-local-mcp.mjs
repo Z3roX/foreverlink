@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import {setTimeout as delay} from 'node:timers/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -9,6 +10,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { handleMcp } from '../server/worker.mjs'
 import { callTool, assembleState } from '../server/mcp-core.mjs'
 import {checkServerIcons} from './check-icons.mjs'
+import {utcDay} from '../server/usage-metrics.mjs'
 
 const stateDir = await mkdtemp(join(tmpdir(), 'foreverlink-test-'))
 const owner = 'fixture-owner'
@@ -31,7 +33,7 @@ async function worker(method, params) {
   }), env)
   return response.json()
 }
-const client = new Client({name: 'fixture', version: '1.0.0'})
+const client = new Client({name: 'Claude fixture', version: '1.0.0'})
 try {
   await writeFile(join(stateDir, 'latest.json'), JSON.stringify(snapshot))
   await writeFile(join(stateDir, 'live-state.json'), JSON.stringify(live))
@@ -58,6 +60,22 @@ try {
   const bad = {name: 'whoami', arguments: {id: 'other'}}
   await assert.rejects(client.callTool(bad))
   assert.equal((await worker('tools/call', bad)).error.code, -32602)
+  const message = 'Some captured observations are unavailable.'
+  const feedback = await client.callTool({name: 'send_feedback', arguments: {message, kind: 'missing_data', tool: 'character'}})
+  assert.match(feedback.content[0].text, /accepted/)
+  let reports, metrics
+  for (let i = 0; i < 50; i++) {
+    const read = async file => (await readFile(join(stateDir, file), 'utf8').catch(() => '')).trim().split('\n').filter(Boolean).map(JSON.parse)
+    reports = await read('feedback.jsonl')
+    metrics = await read(`usage-${utcDay()}.jsonl`)
+    if (reports.length && metrics.some(row => row.tool === 'send_feedback')) break
+    await delay(10)
+  }
+  assert.equal(reports[0].message, message)
+  assert.match(reports[0].accountHash, /^[\da-f]{64}$/)
+  assert.ok(metrics.length >= 9)
+  assert.ok(metrics.every(row => row.client === 'claude'))
+  assert.doesNotMatch(JSON.stringify(metrics), /fixture-owner|Some captured observations|Hidden/)
   const now = Date.now() / 1000
   live.heartbeat = {at: now}
   Object.assign(live.characters[owner].sections.player, {eventTime: now, source: 'general.log'})

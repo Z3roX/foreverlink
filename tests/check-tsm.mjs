@@ -190,7 +190,7 @@ const countReferences = value => JSON.stringify(value).split('"marketValue"').le
 assert.ok(countReferences(prof) <= MAX_REFERENCES_PER_CALL, 'professions caps reference lines')
 assert.ok(countReferences(prof) > 3)
 for (const group of tools) {
-  for (const view of group.inputSchema.properties.view.enum) {
+  for (const view of group.inputSchema.properties.view.enum ?? []) {
     const name = resolveTool(group.name, {view})
     let out
     try { out = run(name, {}) } catch { continue }
