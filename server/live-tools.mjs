@@ -194,6 +194,23 @@ function sectionMeta(sec, now) {
   return {eventTime: iso(sec.eventTime), ageSeconds: age(sec.eventTime, now), source: sec.source}
 }
 
+// Where the character is: zone and instance from the player record, map coordinates from pos.
+// pos is recorded on zone and subzone changes, so an older capture still holds while the player stays put.
+export function locationObservation(c, args = {}, now = Date.now() / 1000, db = null) {
+  const player = c?.sections?.player, pos = c?.sections?.pos
+  if (!player && !pos) return null
+  const location = player ? {...player.data.instance, zone: player.data.zone} : null
+  if (location && !zh(args)) {
+    const rawName = location.name
+    location.name = placeName(db, rawName, location.instanceID, 'instances')
+    location.zone = location.zone === rawName ? location.name : placeName(db, location.zone)
+  }
+  return {location: location ? {...location, ...sectionMeta(player, now)} : null,
+    position: pos ? {...(zh(args) ? pos.data : locationNames(db, pos.data)), ...sectionMeta(pos, now)} : null,
+    note: 'Position is recorded on login and on zone or subzone changes. An older capture still holds while the player has not changed area.',
+    src: (pos?.source || player?.source || 'ForeverLink') + '/pos', as_of: iso(Math.max(pos?.eventTime ?? 0, player?.eventTime ?? 0)) }
+}
+
 export function hearthstoneObservation(c) {
   const sec = c?.sections?.meta
   if (!sec?.data || c.unavailable?.meta?.eventTime >= sec.eventTime) return

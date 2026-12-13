@@ -83,6 +83,7 @@ else {
   // Verify-before-correcting and per-ruleset auction house guidance change only initialize.
   // Legacy/exploration routing and the Forever recipe rank instruction change only initialize.
   // The craft shopping-list recommendation changes only initialize.
-  assert.equal(hash, '4a15b0e6d37e31e0b6c004df736481ac249e50b44227863b46365d9a58c11b3d')
+  // The location routing sentence changes only initialize.
+  assert.equal(hash, '6a60060283e0bb22ed262501dc2ff9d6bc3e29841ed3a706d28246cb61272e5e')
   console.log('Self-host and demo status, headers and response bytes match the expected wire contract.')
 }

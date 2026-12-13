@@ -1,7 +1,7 @@
 import {factionName, placeName} from './name-catalog.mjs'
 import {classicOrigin, guardForever} from './forever-content.mjs'
 import {relevantNews} from './forever-news.mjs'
-import {liveTools, liveToolNames, liveQuery, defaultCharacter, characterCashObservation, characterCurrencies, characterState, englishItem, feedStatus, hearthstoneObservation, travelObservations, inventoryCapture, inventoryStamp, itemNames, mailboxCapture, priceHistoryPointer, sectionFreshness, MAIL_UNREAD} from './live-tools.mjs'
+import {liveTools, liveToolNames, liveQuery, defaultCharacter, characterCashObservation, characterCurrencies, characterState, englishItem, feedStatus, hearthstoneObservation, locationObservation, travelObservations, inventoryCapture, inventoryStamp, itemNames, mailboxCapture, priceHistoryPointer, sectionFreshness, MAIL_UNREAD} from './live-tools.mjs'
 import {inventoryLookup, selectedStat} from './compact-reads.mjs'
 import {questTools, questChain} from './quest-tools.mjs'
 import {equipmentLoadout, gearTools, gearUpgrades, upgradePerGold} from './gear-tools.mjs'
@@ -328,6 +328,10 @@ function queryTool(name, args, input, now, reference = null) {
     const liveChar = live?.characters?.[id]
     const field = args.section
     if (isExplorationSection(field)) return {id, exploration: explorationDetail(liveChar, field, args.lang)}
+    if (['location', 'pos', 'position', 'where'].includes(field)) {
+      const where = locationObservation(liveChar, args, now, db)
+      return where ? {id, location: where} : {id, status: 'unknown', value: null, why: 'No location capture is available yet'}
+    }
     if (field === 'bags') {
       const {confirmedAt} = feedStatus(live, liveChar, now)
       const capture = inventoryCapture(d, cached, liveChar, 'bags', now, confirmedAt)

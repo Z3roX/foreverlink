@@ -44,7 +44,7 @@ export function evidenceFor(name, out, inputs, id, args, now = Date.now() / 1000
   const feed = out.feed ?? out.live?.feed ?? feedStatus(live, c, now)
   const freshness = kind => sectionFreshness(c, kind, feed.confirmedAt)
   const exploration = name === 'character' && isExplorationSection(args?.section)
-  const sectionOnly = name === 'character' && (exploration || ['bank', 'bags', 'mail', 'hearthstone', 'travel'].includes(args?.section))
+  const sectionOnly = name === 'character' && (exploration || ['bank', 'bags', 'mail', 'hearthstone', 'travel', 'location', 'pos', 'position', 'where'].includes(args?.section))
   if (exploration && out.exploration?.as_of) put(out.exploration.src, out.exploration.as_of)
   const inventory = name === 'gear_upgrades' ? out.sources : ['character', 'craft_plan'].includes(name) ? out : null
   for (const kind of ['bank', 'bags', 'mail']) {
@@ -55,6 +55,7 @@ export function evidenceFor(name, out, inputs, id, args, now = Date.now() / 1000
     }
   }
   if (sectionOnly && out.hearthstone?.src) put(out.hearthstone.src, out.hearthstone.as_of)
+  if (sectionOnly && out.location?.src) put(out.location.src, out.location.as_of)
   if (Array.isArray(out.travel) && c?.sections?.travel) {
     const {source, eventTime} = c.sections.travel
     put((source || 'ForeverLink') + '/travel', eventTime)
