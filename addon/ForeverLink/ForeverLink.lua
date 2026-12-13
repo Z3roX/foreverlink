@@ -3,7 +3,7 @@
 -- Read-only: it never acts on the character, the auction house or other players.
 
 local ADDON_NAME, addon = ...
-local VERSION = "0.4.28"
+local VERSION = "0.4.29"
 local PREFIX = "FLK1"
 local CHUNK = 800        -- characters of payload per line (whisper sink uses 200)
 local session = string.format("%x", (time() % 1048576) * 1000 + math.random(0, 999))
@@ -2142,6 +2142,64 @@ local function collectAchievements()
   return nil, "no achievement counts"
 end
 
+local function readableAchievementValue(value, kind)
+  return type(value) == kind and not api(issecretvalue, value)
+end
+
+local function achievementNumber(value)
+  return readableAchievementValue(value, "number") and value >= 0 and value < 2^53 and value % 1 == 0
+end
+
+local function achievementQuantity(value)
+  if readableAchievementValue(value, "number") and math.abs(value) < 2^53 then return value end
+end
+
+local function legacyChallenge(id)
+  local readID, _, _, completed, month, day, year, _, flags, _, _, _, earnedByMe = api(GetAchievementInfo, id)
+  if not achievementNumber(readID) or readID ~= id or not readableAchievementValue(completed, "boolean") then return end
+  local row = { id = id, completed = completed }
+  -- GetAchievementInfo flags include the account-wide bit (0x20000).
+  if achievementNumber(flags) then row.accountWide = math.floor(flags / 0x20000) % 2 == 1 end
+  if readableAchievementValue(earnedByMe, "boolean") then row.wasEarnedByMe = earnedByMe end
+  if row.accountWide == false and row.wasEarnedByMe ~= nil then row.completed = row.wasEarnedByMe end
+  if row.completed then
+    if achievementNumber(year) and achievementNumber(month) and achievementNumber(day)
+      and year < 10000 and month >= 1 and month <= 12 and day >= 1 and day <= 31 then
+      if year < 100 then year = year + 2000 end
+      row.date = year * 10000 + month * 100 + day
+    end
+    return row
+  end
+  local count = api(GetAchievementNumCriteria, id)
+  if achievementNumber(count) and count <= 64 and type(GetAchievementCriteriaInfo) == "function" then
+    row.criteriaCount, row.criteria = count, {}
+    for i = 1, count do
+      local _, _, done, have, need, _, _, _, _, criterionID = api(GetAchievementCriteriaInfo, id, i)
+      if readableAchievementValue(done, "boolean") then
+        row.criteria[#row.criteria + 1] = { i = i, done = done,
+          have = achievementQuantity(have), need = achievementQuantity(need),
+          id = achievementNumber(criterionID) and criterionID > 0 and criterionID or nil }
+      end
+    end
+  end
+  return row
+end
+
+local function collectLegacyChallenges()
+  if type(GetAchievementInfo) ~= "function" or type(addon.legacyChallengeIDs) ~= "table" then
+    return nil, "no Legacy challenge API or catalog"
+  end
+  local rows = {}
+  for _, ids in ipairs(addon.legacyChallengeIDs) do
+    for _, id in ipairs(ids) do
+      local row = legacyChallenge(id)
+      if row then rows[#rows + 1] = row end
+    end
+  end
+  if #rows == 0 then return nil, "no readable Legacy challenges" end
+  return { items = rows }
+end
+
 local function collectCollections()
   local mounts = api(GetNumCompanions, "MOUNT")
   local pets = api(GetNumCompanions, "CRITTER")
@@ -2172,7 +2230,7 @@ local collectors = {
   player = collectPlayer, quests = collectQuests, skills = collectSkills,
   recipes = collectRecipes, bags = collectBags, bank = collectBank, mail = collectMail,
   lockouts = collectLockouts, prices = collectPrices, pos = collectPos, equip = collectEquip, rep = collectRep, talents = collectTalents, legacy = collectLegacy,
-  exploration = collectExploration,
+  exploration = collectExploration, legacyChallenges = collectLegacyChallenges,
   stats = collectStats, pet = collectPet, auras = collectAuras, meta = collectMeta, travel = collectTravel, repair = collectRepair,
   actionbars = collectActionbars, macros = collectMacros, spellbook = collectSpellbook, pvp = collectPvp,
   achievements = collectAchievements, collections = collectCollections, combatIdentity = collectCombatIdentity,
@@ -2181,6 +2239,7 @@ local collectors = {
 local schedule
 local function run(kind)
   if kind == "mail" and not mailboxOpen then return end -- read only while the mailbox is open
+  if kind == "legacy" then schedule("legacyChallenges", 5) end
   if (kind == "stats" or kind == "auras" or kind == "recipes" or kind == "spellbook" or kind == "travel" or kind == "actionbars" or kind == "macros")
     and api(InCombatLockdown) then
     pending[kind] = true
@@ -2246,6 +2305,7 @@ local events = {
   ACTIONBAR_SLOT_CHANGED = "actionbars", UPDATE_MACROS = "macros", SPELLS_CHANGED = "spellbook",
   PLAYER_PVP_KILLS_CHANGED = "pvp", PLAYER_PVP_RANK_CHANGED = "pvp", HONOR_XP_UPDATE = "pvp", PLAYER_ENTERING_BATTLEGROUND = "pvp",
   ACHIEVEMENT_EARNED = "achievements", NEW_MOUNT_ADDED = "collections", NEW_PET_ADDED = "collections", NEW_TOY_ADDED = "collections",
+  CRITERIA_UPDATE = "legacyChallenges",
   PET_TRAINING_POINTS_CHANGED = "pet", PET_UI_UPDATE = "pet", PET_BAR_UPDATE = "pet", PET_TALENT_UPDATE = "pet",
   CURRENCY_DISPLAY_UPDATE = "meta", HEARTHSTONE_BOUND = "meta", BAG_UPDATE_COOLDOWN = "meta", SPELL_UPDATE_COOLDOWN = "travel",
   TRAIT_CONFIG_UPDATED = "legacy", TRAIT_NODE_CHANGED = "legacy", TRAIT_TREE_CURRENCY_INFO_UPDATED = "legacy",
@@ -2566,7 +2626,8 @@ frame:SetScript("OnEvent", function(_, event, arg1, ...)
       if event == "BANKFRAME_OPENED" then bankOpen = true end
       -- Bank bags and bank tabs report item moves through the generic bag events.
       if event == "BAG_UPDATE_DELAYED" and bankOpen then schedule("bank", 0.5) end
-      schedule(kind, kind == "exploration" and 2 or kind == "recipes" and 1 or 0.5)
+      schedule(kind, kind == "legacyChallenges" and 30 or kind == "exploration" and 2 or kind == "recipes" and 1 or 0.5)
+      if event == "ACHIEVEMENT_EARNED" then schedule("legacyChallenges", 5) end
       if event == "PLAYER_EQUIPMENT_CHANGED" then schedule("stats", 1); schedule("bags", 1) end
       if event == "CURRENCY_DISPLAY_UPDATE" then schedule("legacy") end
       if kind == "skills" then schedule("meta", 1) end

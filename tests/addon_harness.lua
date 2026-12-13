@@ -301,7 +301,11 @@ if scenario == "basic" then
     return result
   end}
 end
-C_Timer = { After = function(_, fn) timers[#timers + 1] = fn end, NewTicker = function() end }
+local criteriaTimers = 0
+C_Timer = { After = function(delay, fn)
+  timers[#timers + 1] = fn
+  if delay == 30 then criteriaTimers = criteriaTimers + 1 end
+end, NewTicker = function() end }
 
 local questScenario = {
   basic = {
@@ -440,6 +444,30 @@ if scenario ~= "no-state-apis" then
   function GetNumCompletedAchievements() return 500, 20 end
   function GetTotalAchievementPoints() return 100 end
   C_PetJournal = { GetNumPets = function() return 100, 5 end }
+end
+local challengeReads, challengeHave, challengeEarned = 0, 2, false
+if scenario == "basic" or scenario == "legacy-state-apis" then
+  function GetAchievementInfo(id)
+    if id == 684 then error("Older ID is unavailable") end
+    if id == 64030 then return id, "Private name", 0, true, 12, 2, 26, "", 0x20000, 0, "", false, false, "Private alt" end
+    if id == 62031 then
+      challengeReads = challengeReads + 1
+      return id, "Private name", 0, challengeEarned, 12, 13, 2026, "", 0x20000, 0, "", false, challengeEarned
+    end
+    if id == 62012 then return id, "Private name", 0, true, 1, 2, 2026, "", 0, 0, "", false, false end
+    if id == 64018 then return "unknown", "Malformed" end
+  end
+  function GetAchievementNumCriteria(id)
+    if id == 62012 then error("Criteria count unavailable") end
+    if id == 62031 then return 6 end
+  end
+  function GetAchievementCriteriaInfo(id, index)
+    assert(id == 62031, "completed or unknown challenge criteria read")
+    if index == 1 then return "Private criterion", 0, false, challengeHave, 5, "Private name", 0, 0, "", 19213 end
+    if index == 2 then return "Private criterion", 0, true, 1, 1 end
+    if index == 3 then error("Criterion unavailable") end
+    if index == 4 then return "Private criterion", 0, false, "bad quantity", 3 end
+  end
 end
 C_Container = {
   GetContainerNumSlots = function(bag) return bag == 0 and (scenario == "basic" and 6 or 4) or bag == 4 and 1 or 0 end,
@@ -738,6 +766,7 @@ if scenario == "secret-chat" then
 end
 local addon = {}
 assert(loadfile((path:gsub("ForeverLink%.lua$", "ExplorationData.lua"))))("ForeverLink", addon)
+assert(loadfile((path:gsub("ForeverLink%.lua$", "LegacyChallengeData.lua"))))("ForeverLink", addon)
 chunk("ForeverLink", addon)
 local function fire(event, ...) for _, h in ipairs(handlers) do h(nil, event, ...) end end
 local function drain() while #timers > 0 do local t = table.remove(timers, 1); t() end end
@@ -750,6 +779,26 @@ if scenario == "basic" then
   assert(exploration() == '{"zones":[{"artID":2169,"explored":[],"mapID":1411},{"artID":1200,"explored":[],"mapID":1412},{"artID":2170,"explored":[5375],"mapID":1444}]}')
   local legacyBody = ForeverLinkDB.last.legacy.body
   assert(legacyBody:find('"available":6,"earned":8,"max":16,"spent":2,"total":8', 1, true))
+  local function challenges() return ForeverLinkDB.last.legacyChallenges.body end
+  assert(challengeReads == 1)
+  assert(challenges():find('{"accountWide":true,"completed":true,"date":20261202,"id":64030,"wasEarnedByMe":false}', 1, true))
+  assert(challenges():find('{"accountWide":false,"completed":false,"id":62012,"wasEarnedByMe":false}', 1, true))
+  assert(challenges():find('{"done":false,"have":2,"i":1,"id":19213,"need":5}', 1, true))
+  assert(challenges():find('{"done":false,"i":4,"need":3}', 1, true))
+  assert(not challenges():find('"i":3', 1, true) and not challenges():find("Private", 1, true))
+  assert(not challenges():find('"id":684', 1, true) and not challenges():find('"id":64018', 1, true))
+  assert(createdFrames[1].events.CRITERIA_UPDATE and createdFrames[1].events.ACHIEVEMENT_EARNED)
+  local beforeTimers = criteriaTimers
+  challengeHave = 3
+  for _ = 1, 4 do fire("CRITERIA_UPDATE") end
+  assert(challengeReads == 1 and criteriaTimers == beforeTimers + 1)
+  drain()
+  assert(challengeReads == 2 and challenges():find('"have":3', 1, true))
+  challengeEarned = true
+  fire("ACHIEVEMENT_EARNED", 62031)
+  drain()
+  assert(challengeReads == 3 and challenges():find('"date":20261213,"id":62031', 1, true))
+  assert(not challenges():find('"criteria"', 1, true), "completed criteria should not cross the wire")
   fire("UI_INFO_MESSAGE", 1, "Inventory is full")
   drain()
   assert(explorationReads == 1)
@@ -772,8 +821,10 @@ elseif scenario == "legacy-state-apis" then
   fire("TRAIT_TREE_CURRENCY_INFO_UPDATED")
   drain()
   assert(ForeverLinkDB.last.legacy.body:find('"available":5,"earned":10', 1, true), "currency update was missed")
+  assert(challengeReads == 2, "running Legacy must schedule the challenge collector")
 elseif scenario == "no-state-apis" then
   assert(ForeverLinkDB.last["exploration.unavailable"] and ForeverLinkDB.last["legacy.unavailable"])
+  assert(ForeverLinkDB.last["legacyChallenges.unavailable"] and not ForeverLinkDB.last.legacyChallenges)
 end
 if scenario == "hearthstone" then
   assert(hearthReads == 1, "initial sync should read the hearthstone cooldown")

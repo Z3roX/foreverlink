@@ -7,6 +7,7 @@ import {ENCHANT_RULE, recipeEffect} from './enchant-effects.mjs'
 import {auctionPurchases} from './auction-purchases.mjs'
 import {craftShopping} from './craft-shopping.mjs'
 import {companionReleaseVersion} from './live-schema.mjs'
+import {legacyChallengeProgress} from './legacy-challenges.mjs'
 import helperRelease from '../data/helper-release.json' with {type: 'json'}
 
 export const AH_CUT = 0.05 // Auctionator's Constants.AfterAHCut = 0.95; not yet confirmed for Forever
@@ -983,6 +984,7 @@ function talents(live, snapshot, args, now, db) {
         row: rows.indexOf(n.y) + 1, column: cols.indexOf(n.x) + 1, ...(n.needSpent ? {needsPointsInTree: n.needSpent} : {}),
         effect: n.desc ?? null}))}
     })} : missing(c, 'legacy', 'No legacy tree received yet (needs the ForeverLink version that reports it, then /reload).')
+  legacy.challenges = legacyChallengeProgress(c, zh(args) ? 'zh' : 'en')
   const pet = petTalents(c, args, now, db)
   if (!sec) return {character: id, ...missing(c, 'talents', 'No talents received yet (needs the ForeverLink version that reports talents, then /reload).'), legacy, ...(pet ? {pet} : {})}
   const d = sec.data

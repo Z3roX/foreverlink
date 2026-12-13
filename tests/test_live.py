@@ -574,6 +574,10 @@ class LiveTest(unittest.TestCase):
         sections = state.data['characters']['id-Hunterx']['sections']
         sections['exploration']['data']['zones'][-1]['ignored'] = 'PrivateCharacterName'
         sections['legacy']['data']['trees'][0]['ignored'] = 'PrivateCharacterName'
+        challenges = {row['id']: row for row in sections['legacyChallenges']['data']['items']}
+        challenges[64030]['earnedBy'] = 'PrivateCharacterName'
+        challenges[62012]['criteria'] = [{'i': 1, 'id': 111544, 'done': False, 'have': 149, 'need': 150,
+                                         'name': 'PrivateCharacterName'}]
         upload = live.project_upload(state.snapshot(include_market=False))
         result = upload['characters']['id-Hunterx']['sections']
         points = result['legacy']['data']
@@ -581,6 +585,12 @@ class LiveTest(unittest.TestCase):
         self.assertEqual([node['rank'] for node in points['trees'][0]['nodes']], [2, 0])
         self.assertEqual(result['exploration']['data']['zones'][-1],
                          {'mapID': 1444, 'artID': 2170, 'explored': [5369, 5375]})
+        uploaded = {row['id']: row for row in result['legacyChallenges']['data']['items']}
+        self.assertEqual(uploaded[64030], {'id': 64030, 'completed': True, 'date': 20261202,
+                                          'accountWide': True, 'wasEarnedByMe': False})
+        self.assertEqual(uploaded[62031]['date'], 20261213)
+        self.assertNotIn('criteria', uploaded[62031])
+        self.assertEqual(uploaded[62012]['criteria'], [{'i': 1, 'id': 111544, 'done': False, 'have': 149, 'need': 150}])
         self.assertNotIn('PrivateCharacterName', json.dumps(upload))
 
     def test_item_level_survives_both_allowlists(self):

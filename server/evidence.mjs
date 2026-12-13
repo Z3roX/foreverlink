@@ -16,7 +16,7 @@ const source = o => token(o.src) || token(o.source) || token(o.recipeSource) ||
 const timeOf = o => iso(o.as_of) || iso(o.asOf) || iso(o.eventTime) || iso(o.observedAt) || iso(o.seenAt) || iso(o.seen) ||
   iso(o.savedAt) || iso(o.endedAt) || iso(o.posted_at) || iso(o.quote_as_of) || iso(o.uploadedAt) || iso(o.at) || iso(o.day)
 const liveReads = {
-  quests: ['quests'], talents: ['talents', 'legacy'], pvp_status: ['pvp'], reputation: ['rep'], professions: ['skills'],
+  quests: ['quests'], talents: ['talents', 'legacy', 'legacyChallenges'], pvp_status: ['pvp'], reputation: ['rep'], professions: ['skills'],
   craft_plan: ['prices', 'pricesNeutral', 'pricesSaved', 'ahScan', 'ahScanNeutral', 'legacy', 'auctionResults'],
   price_history: ['ahScan', 'ahScanNeutral', 'prices', 'pricesNeutral'], vendor_flips: ['ahScan', 'ahScanNeutral', 'prices', 'legacy'],
   my_auctions: ['auctions', 'auctionPending', 'auctionResults', 'prices', 'ahScan'], income: ['auctionPending', 'auctionResults'],
@@ -127,6 +127,7 @@ export function buildToolResult(out, evidence, offset = 0, card = null, replacer
   let truncated = false
   let hasMore = false
   const encoder = new TextEncoder()
+  const challenges = out.legacy?.challenges
   // Page candidates independently of the equipped items and enchant summary.
   const gearSlots = Array.isArray(out.slots) && (out.enchants || out.slots.some(slot => Array.isArray(slot.owned))) ? out.slots : []
   const upgradeLists = gearSlots.map(slot => slot.upgrades).filter(Array.isArray)
@@ -156,6 +157,13 @@ export function buildToolResult(out, evidence, offset = 0, card = null, replacer
     if (typeof v === 'string') return limitString(v)
     if (typeof v !== 'object') return v
     if (depth > 16) { truncated = true; return null }
+    if (v === challenges) {
+      // All challenge rows and counts describe the same addon capture. Stamp the group once.
+      const {eventTime, ...data} = v
+      const as_of = iso(eventTime)
+      const why = data.reason ?? (!as_of ? 'No recorded source timestamp' : 'Null dates and criteria values are unavailable or do not apply.')
+      return {...data, src: data.src ?? 'ForeverLink/legacyChallenges', as_of, why}
+    }
     if (Array.isArray(v)) {
       if (gearPage?.has(v)) return gearPage.get(v).map(x => visit(x, inherited, cap, depth + 1))
       if (inventory.has(v)) return v.map(x => visit(x, inherited, cap, depth + 1))
@@ -311,6 +319,30 @@ export function buildToolResult(out, evidence, offset = 0, card = null, replacer
       why: hasMore ? 'Response capped by size. Pass nextOffset as offset for more records.' : 'Response capped by size. Select a narrower view or section.'}
     const result = finish(data)
     if (fits(result)) return result
+    const progress = normalized?.legacy?.challenges
+    if (progress?.items?.length) {
+      // Preserve the talent and Legacy tree fields when the combined response runs out of room.
+      const withChallenges = challenges => finish({...data, legacy: {...data.legacy, challenges}})
+      const count = progress.items.filter(row => row.criteria).length
+      let low = 0, high = count - 1, best
+      while (low <= high) {
+        const keep = Math.floor((low + high) / 2)
+        const items = progress.items.map((item, index) => {
+          if (index < keep || !item.criteria) return item
+          const {criteria, ...row} = item
+          return row
+        })
+        const reduced = withChallenges({...progress, items, criteriaOmitted: count - keep})
+        if (fits(reduced)) {
+          best = reduced
+          low = keep + 1
+        } else high = keep - 1
+      }
+      if (best) return best
+      const {items: omitted, ...summary} = progress
+      const summarized = withChallenges({...summary, itemsOmitted: omitted.length})
+      if (fits(summarized)) return summarized
+    }
   }
   const data = {src: 'ForeverLink/response budget', as_of: evidence.as_of, status: 'truncated',
     value: null, why: 'Select a narrower view or section to fit the response budget',

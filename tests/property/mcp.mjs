@@ -21,16 +21,18 @@ const sample = (seed, large = false) => {
 }
 const call = (f, name, args = {}) => executeTool(name, {id: f.id, ...args}, f, NOW)
 
-function walk(value, parent, path = '') {
-  if (Array.isArray(value)) return value.forEach((v, i) => walk(v, parent, path + '[' + i + ']'))
+function walk(value, parent, path = '', sharedCapture = false) {
+  if (Array.isArray(value)) return value.forEach((v, i) => walk(v, parent, path + '[' + i + ']', sharedCapture))
   if (value && typeof value === 'object') {
+    if (sharedCapture) return Object.entries(value).forEach(([k, v]) => walk(v, parent, path + '.' + k, true))
     assert.equal(typeof value.src, 'string', path)
     assert.ok(value.src.length, path)
     assert.ok(Object.hasOwn(value, 'as_of'), path)
     if (value.as_of === null) assert.equal(typeof value.why, 'string', path)
     else assert.ok(Number.isFinite(Date.parse(value.as_of)), path)
     return Object.entries(value).filter(([k]) => !['src', 'as_of', 'why'].includes(k))
-      .forEach(([k, v]) => walk(v, value, path + '.' + k))
+      .forEach(([k, v]) => walk(v, value, path + '.' + k,
+        path.endsWith('.legacy.challenges') && ['items', 'byCategory', 'nextEasiest'].includes(k)))
   }
   assert.ok(parent?.src, path)
   if (value === null) assert.ok(parent.why, path)
@@ -43,6 +45,8 @@ test('observed_or_unknown and checkout_contract across all advertised views and 
   for (let i = 0; i < 20; i++) {
     const f = sample(i)
     const c = f.live.characters[f.id]
+    if (i % 2) c.sections.legacyChallenges = {eventTime: NOW - i, source: 'general.log',
+      data: {items: [{id: 62031, completed: false, criteriaCount: 6, criteria: [{i: 1, done: false, have: 0, need: 1}]}]}}
     for (const key of ['bags', 'equip', 'quests', 'pvp', 'ahScan', 'auras', 'spellbook']) {
       if (random(3) === 0) delete c.sections[key]
     }

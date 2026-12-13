@@ -43,6 +43,7 @@ last-upload*
 !data/helper-release.json
 !data/enchant_effects.json
 !data/exploration.json
+!data/legacy-challenges.json
 !demo/character.json
 !/plugins/foreverlink/plugin.json
 !/plugins/foreverlink/mcp.json

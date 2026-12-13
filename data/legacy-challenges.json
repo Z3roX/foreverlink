@@ -1,0 +1,3665 @@
+{
+  "clientBuild": "1.60.1.71346",
+  "source": {
+    "name": "无限图鉴 wuxianwow.com",
+    "url": "https://wuxianwow.com/achievements",
+    "englishClientTables": "https://wago.tools/db2/Achievement?build=1.60.1.71346"
+  },
+  "challenges": [
+    {
+      "id": 684,
+      "duplicateIds": [
+        64030
+      ],
+      "title": {
+        "zh": "巢穴征服者",
+        "en": "Conqueror of the Lair"
+      },
+      "category": "raid",
+      "description": {
+        "zh": "击败60级版本的奥妮克希亚。",
+        "en": "Defeat Onyxia."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/684",
+      "criteria": [
+        {
+          "name": {
+            "zh": "奥妮克希亚",
+            "en": "Onyxia"
+          },
+          "ids": {
+            "684": [
+              3271,
+              230798
+            ],
+            "64030": [
+              117792,
+              234212
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 61499,
+      "duplicateIds": [
+        63969
+      ],
+      "title": {
+        "zh": "新手战士",
+        "en": "Novice Warrior"
+      },
+      "category": "class",
+      "description": {
+        "zh": "首次将战士升到25级。",
+        "en": "Reach level 25 for the first time on a Warrior."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/61499",
+      "criteria": [
+        {
+          "name": {
+            "zh": "达到 25 级",
+            "en": "Reach level 25"
+          },
+          "ids": {
+            "61499": [
+              110153,
+              219256
+            ],
+            "63969": [
+              117712,
+              234037
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 61500,
+      "duplicateIds": [
+        63970
+      ],
+      "title": {
+        "zh": "熟练战士",
+        "en": "Experienced Warrior"
+      },
+      "category": "class",
+      "description": {
+        "zh": "首次将战士升到45级。",
+        "en": "Reach level 45 for the first time on a Warrior."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/61500",
+      "criteria": [
+        {
+          "name": {
+            "zh": "达到 45 级",
+            "en": "Reach level 45"
+          },
+          "ids": {
+            "61500": [
+              110153,
+              219279
+            ],
+            "63970": [
+              117712,
+              234039
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 61501,
+      "duplicateIds": [
+        63971
+      ],
+      "title": {
+        "zh": "高阶战士",
+        "en": "Master Warrior"
+      },
+      "category": "class",
+      "description": {
+        "zh": "首次将战士升到60级。",
+        "en": "Reach level 60 for the first time on a Warrior."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/61501",
+      "criteria": [
+        {
+          "name": {
+            "zh": "达到 60 级",
+            "en": "Reach level 60"
+          },
+          "ids": {
+            "61501": [
+              110153,
+              219281
+            ],
+            "63971": [
+              117712,
+              234041
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 61502,
+      "duplicateIds": [
+        63972
+      ],
+      "title": {
+        "zh": "新手德鲁伊",
+        "en": "Novice Druid"
+      },
+      "category": "class",
+      "description": {
+        "zh": "首次将德鲁伊升到25级。",
+        "en": "Reach level 25 for the first time on a Druid."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/61502",
+      "criteria": [
+        {
+          "name": {
+            "zh": "达到 25 级",
+            "en": "Reach level 25"
+          },
+          "ids": {
+            "61502": [
+              110161,
+              219283
+            ],
+            "63972": [
+              117713,
+              234043
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 61503,
+      "duplicateIds": [
+        63973
+      ],
+      "title": {
+        "zh": "熟练德鲁伊",
+        "en": "Experienced Druid"
+      },
+      "category": "class",
+      "description": {
+        "zh": "首次将德鲁伊升到45级。",
+        "en": "Reach level 45 for the first time on a Druid."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/61503",
+      "criteria": [
+        {
+          "name": {
+            "zh": "达到 45 级",
+            "en": "Reach level 45"
+          },
+          "ids": {
+            "61503": [
+              110161,
+              219285
+            ],
+            "63973": [
+              117713,
+              234045
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 61504,
+      "duplicateIds": [
+        63974
+      ],
+      "title": {
+        "zh": "高阶德鲁伊",
+        "en": "Master Druid"
+      },
+      "category": "class",
+      "description": {
+        "zh": "首次将德鲁伊升到60级。",
+        "en": "Reach level 60 for the first time on a Druid."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/61504",
+      "criteria": [
+        {
+          "name": {
+            "zh": "达到 60 级",
+            "en": "Reach level 60"
+          },
+          "ids": {
+            "61504": [
+              110161,
+              219287
+            ],
+            "63974": [
+              117713,
+              234047
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 61989,
+      "duplicateIds": [
+        63975
+      ],
+      "title": {
+        "zh": "新手猎人",
+        "en": "Novice Hunter"
+      },
+      "category": "class",
+      "description": {
+        "zh": "首次将猎人升到25级。",
+        "en": "Reach level 25 for the first time on a Hunter."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/61989",
+      "criteria": [
+        {
+          "name": {
+            "zh": "达到 25 级",
+            "en": "Reach level 25"
+          },
+          "ids": {
+            "61989": [
+              111513,
+              221440
+            ],
+            "63975": [
+              117714,
+              234049
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 61992,
+      "duplicateIds": [
+        63976
+      ],
+      "title": {
+        "zh": "熟练猎人",
+        "en": "Experienced Hunter"
+      },
+      "category": "class",
+      "description": {
+        "zh": "首次将猎人升到45级。",
+        "en": "Reach level 45 for the first time on a Hunter."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/61992",
+      "criteria": [
+        {
+          "name": {
+            "zh": "达到 45 级",
+            "en": "Reach level 45"
+          },
+          "ids": {
+            "61992": [
+              111513,
+              221464
+            ],
+            "63976": [
+              117714,
+              234051
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 61993,
+      "duplicateIds": [
+        63977
+      ],
+      "title": {
+        "zh": "高阶猎人",
+        "en": "Master Hunter"
+      },
+      "category": "class",
+      "description": {
+        "zh": "首次将猎人升到60级。",
+        "en": "Reach level 60 for the first time on a Hunter."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/61993",
+      "criteria": [
+        {
+          "name": {
+            "zh": "达到 60 级",
+            "en": "Reach level 60"
+          },
+          "ids": {
+            "61993": [
+              111513,
+              221466
+            ],
+            "63977": [
+              117714,
+              234053
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 61994,
+      "duplicateIds": [
+        63978
+      ],
+      "title": {
+        "zh": "新手法师",
+        "en": "Novice Mage"
+      },
+      "category": "class",
+      "description": {
+        "zh": "首次将法师升到25级。",
+        "en": "Reach level 25 for the first time on a Mage."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/61994",
+      "criteria": [
+        {
+          "name": {
+            "zh": "达到 25 级",
+            "en": "Reach level 25"
+          },
+          "ids": {
+            "61994": [
+              111534,
+              221468
+            ],
+            "63978": [
+              117715,
+              234055
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 61995,
+      "duplicateIds": [
+        63979
+      ],
+      "title": {
+        "zh": "熟练法师",
+        "en": "Experienced Mage"
+      },
+      "category": "class",
+      "description": {
+        "zh": "首次将法师升到45级。",
+        "en": "Reach level 45 for the first time on a Mage."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/61995",
+      "criteria": [
+        {
+          "name": {
+            "zh": "达到 45 级",
+            "en": "Reach level 45"
+          },
+          "ids": {
+            "61995": [
+              111534,
+              221470
+            ],
+            "63979": [
+              117715,
+              234057
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 61996,
+      "duplicateIds": [
+        63980
+      ],
+      "title": {
+        "zh": "高阶法师",
+        "en": "Master Mage"
+      },
+      "category": "class",
+      "description": {
+        "zh": "首次将法师升到60级。",
+        "en": "Reach level 60 for the first time on a Mage."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/61996",
+      "criteria": [
+        {
+          "name": {
+            "zh": "达到 60 级",
+            "en": "Reach level 60"
+          },
+          "ids": {
+            "61996": [
+              111534,
+              221472
+            ],
+            "63980": [
+              117715,
+              234059
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 61997,
+      "duplicateIds": [
+        63981
+      ],
+      "title": {
+        "zh": "新手圣骑士",
+        "en": "Novice Paladin"
+      },
+      "category": "class",
+      "description": {
+        "zh": "首次将圣骑士升到25级。",
+        "en": "Reach level 25 for the first time on a Paladin."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/61997",
+      "criteria": [
+        {
+          "name": {
+            "zh": "达到 25 级",
+            "en": "Reach level 25"
+          },
+          "ids": {
+            "61997": [
+              111535,
+              221474
+            ],
+            "63981": [
+              117716,
+              234061
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 61998,
+      "duplicateIds": [
+        63982
+      ],
+      "title": {
+        "zh": "熟练圣骑士",
+        "en": "Experienced Paladin"
+      },
+      "category": "class",
+      "description": {
+        "zh": "首次将圣骑士升到45级。",
+        "en": "Reach level 45 for the first time on a Paladin."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/61998",
+      "criteria": [
+        {
+          "name": {
+            "zh": "达到 45 级",
+            "en": "Reach level 45"
+          },
+          "ids": {
+            "61998": [
+              111535,
+              221476
+            ],
+            "63982": [
+              117716,
+              234063
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 61999,
+      "duplicateIds": [
+        63983
+      ],
+      "title": {
+        "zh": "高阶圣骑士",
+        "en": "Master Paladin"
+      },
+      "category": "class",
+      "description": {
+        "zh": "首次将圣骑士升到60级。",
+        "en": "Reach level 60 for the first time on a Paladin."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/61999",
+      "criteria": [
+        {
+          "name": {
+            "zh": "达到 60 级",
+            "en": "Reach level 60"
+          },
+          "ids": {
+            "61999": [
+              111535,
+              221478
+            ],
+            "63983": [
+              117716,
+              234065
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 62000,
+      "duplicateIds": [
+        63984
+      ],
+      "title": {
+        "zh": "新手牧师",
+        "en": "Novice Priest"
+      },
+      "category": "class",
+      "description": {
+        "zh": "首次将牧师升到25级。",
+        "en": "Reach level 25 for the first time on a Priest."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/62000",
+      "criteria": [
+        {
+          "name": {
+            "zh": "达到 25 级",
+            "en": "Reach level 25"
+          },
+          "ids": {
+            "62000": [
+              111536,
+              221480
+            ],
+            "63984": [
+              117717,
+              234067
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 62001,
+      "duplicateIds": [
+        63985
+      ],
+      "title": {
+        "zh": "熟练牧师",
+        "en": "Experienced Priest"
+      },
+      "category": "class",
+      "description": {
+        "zh": "首次将牧师升到45级。",
+        "en": "Reach level 45 for the first time on a Priest."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/62001",
+      "criteria": [
+        {
+          "name": {
+            "zh": "达到 45 级",
+            "en": "Reach level 45"
+          },
+          "ids": {
+            "62001": [
+              111536,
+              221482
+            ],
+            "63985": [
+              117717,
+              234069
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 62002,
+      "duplicateIds": [
+        63986
+      ],
+      "title": {
+        "zh": "高阶牧师",
+        "en": "Master Priest"
+      },
+      "category": "class",
+      "description": {
+        "zh": "首次将牧师升到60级。",
+        "en": "Reach level 60 for the first time on a Priest."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/62002",
+      "criteria": [
+        {
+          "name": {
+            "zh": "达到 60 级",
+            "en": "Reach level 60"
+          },
+          "ids": {
+            "62002": [
+              111536,
+              221484
+            ],
+            "63986": [
+              117717,
+              234071
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 62003,
+      "duplicateIds": [
+        63987
+      ],
+      "title": {
+        "zh": "新手潜行者",
+        "en": "Novice Rogue"
+      },
+      "category": "class",
+      "description": {
+        "zh": "首次将潜行者升到25级。",
+        "en": "Reach level 25 for the first time on a Rogue."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/62003",
+      "criteria": [
+        {
+          "name": {
+            "zh": "达到 25 级",
+            "en": "Reach level 25"
+          },
+          "ids": {
+            "62003": [
+              111537,
+              221486
+            ],
+            "63987": [
+              117718,
+              234073
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 62004,
+      "duplicateIds": [
+        63988
+      ],
+      "title": {
+        "zh": "熟练潜行者",
+        "en": "Experienced Rogue"
+      },
+      "category": "class",
+      "description": {
+        "zh": "首次将潜行者升到45级。",
+        "en": "Reach level 45 for the first time on a Rogue."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/62004",
+      "criteria": [
+        {
+          "name": {
+            "zh": "达到 45 级",
+            "en": "Reach level 45"
+          },
+          "ids": {
+            "62004": [
+              111537,
+              221488
+            ],
+            "63988": [
+              117718,
+              234075
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 62005,
+      "duplicateIds": [
+        63989
+      ],
+      "title": {
+        "zh": "高阶潜行者",
+        "en": "Master Rogue"
+      },
+      "category": "class",
+      "description": {
+        "zh": "首次将潜行者升到60级。",
+        "en": "Reach level 60 for the first time on a Rogue."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/62005",
+      "criteria": [
+        {
+          "name": {
+            "zh": "达到 60 级",
+            "en": "Reach level 60"
+          },
+          "ids": {
+            "62005": [
+              111537,
+              221490
+            ],
+            "63989": [
+              117718,
+              234077
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 62006,
+      "duplicateIds": [
+        63990
+      ],
+      "title": {
+        "zh": "新手萨满祭司",
+        "en": "Novice Shaman"
+      },
+      "category": "class",
+      "description": {
+        "zh": "首次将萨满祭司升到25级。",
+        "en": "Reach level 25 for the first time on a Shaman."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/62006",
+      "criteria": [
+        {
+          "name": {
+            "zh": "达到 25 级",
+            "en": "Reach level 25"
+          },
+          "ids": {
+            "62006": [
+              111538,
+              221492
+            ],
+            "63990": [
+              117719,
+              234079
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 62007,
+      "duplicateIds": [
+        63991
+      ],
+      "title": {
+        "zh": "熟练萨满祭司",
+        "en": "Experienced Shaman"
+      },
+      "category": "class",
+      "description": {
+        "zh": "首次将萨满祭司升到45级。",
+        "en": "Reach level 45 for the first time on a Shaman."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/62007",
+      "criteria": [
+        {
+          "name": {
+            "zh": "达到 45 级",
+            "en": "Reach level 45"
+          },
+          "ids": {
+            "62007": [
+              111538,
+              221494
+            ],
+            "63991": [
+              117719,
+              234081
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 62008,
+      "duplicateIds": [
+        63992
+      ],
+      "title": {
+        "zh": "高阶萨满祭司",
+        "en": "Master Shaman"
+      },
+      "category": "class",
+      "description": {
+        "zh": "首次将萨满祭司升到60级。",
+        "en": "Reach level 60 for the first time on a Shaman."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/62008",
+      "criteria": [
+        {
+          "name": {
+            "zh": "达到 60 级",
+            "en": "Reach level 60"
+          },
+          "ids": {
+            "62008": [
+              111538,
+              221496
+            ],
+            "63992": [
+              117719,
+              234083
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 62009,
+      "duplicateIds": [
+        63993
+      ],
+      "title": {
+        "zh": "新手术士",
+        "en": "Novice Warlock"
+      },
+      "category": "class",
+      "description": {
+        "zh": "首次将术士升到25级。",
+        "en": "Reach level 25 for the first time on a Warlock."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/62009",
+      "criteria": [
+        {
+          "name": {
+            "zh": "达到 25 级",
+            "en": "Reach level 25"
+          },
+          "ids": {
+            "62009": [
+              111539,
+              221498
+            ],
+            "63993": [
+              117720,
+              234085
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 62010,
+      "duplicateIds": [
+        63994
+      ],
+      "title": {
+        "zh": "熟练术士",
+        "en": "Experienced Warlock"
+      },
+      "category": "class",
+      "description": {
+        "zh": "首次将术士升到45级。",
+        "en": "Reach level 45 for the first time on a Warlock."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/62010",
+      "criteria": [
+        {
+          "name": {
+            "zh": "达到 45 级",
+            "en": "Reach level 45"
+          },
+          "ids": {
+            "62010": [
+              111539,
+              221500
+            ],
+            "63994": [
+              117720,
+              234087
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 62011,
+      "duplicateIds": [
+        63995
+      ],
+      "title": {
+        "zh": "高阶术士",
+        "en": "Master Warlock"
+      },
+      "category": "class",
+      "description": {
+        "zh": "首次将术士升到60级。",
+        "en": "Reach level 60 for the first time on a Warlock."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/62011",
+      "criteria": [
+        {
+          "name": {
+            "zh": "达到 60 级",
+            "en": "Reach level 60"
+          },
+          "ids": {
+            "62011": [
+              111539,
+              221502
+            ],
+            "63995": [
+              117720,
+              234089
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 62012,
+      "duplicateIds": [
+        63996
+      ],
+      "title": {
+        "zh": "中级炼金术",
+        "en": "Journeyman Alchemist"
+      },
+      "category": "profession",
+      "description": {
+        "zh": "首次达到150点炼金术技能。",
+        "en": "Reach 150 skill in Alchemy for the first time."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/62012",
+      "criteria": [
+        {
+          "name": {
+            "zh": "150点炼金术技能",
+            "en": "150 Alchemy Skill"
+          },
+          "ids": {
+            "62012": [
+              111540,
+              221504
+            ],
+            "63996": [
+              117721,
+              234091
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 62013,
+      "duplicateIds": [
+        63997
+      ],
+      "title": {
+        "zh": "高级炼金术",
+        "en": "Expert Alchemist"
+      },
+      "category": "profession",
+      "description": {
+        "zh": "首次达到225点炼金术技能。",
+        "en": "Reach 225 skill in Alchemy for the first time."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/62013",
+      "criteria": [
+        {
+          "name": {
+            "zh": "225点炼金术技能",
+            "en": "225 Alchemy Skill"
+          },
+          "ids": {
+            "62013": [
+              111540,
+              221506
+            ],
+            "63997": [
+              117721,
+              234093
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 62014,
+      "duplicateIds": [
+        63998
+      ],
+      "title": {
+        "zh": "专家级炼金术",
+        "en": "Artisan Alchemist"
+      },
+      "category": "profession",
+      "description": {
+        "zh": "首次达到300点炼金术技能。",
+        "en": "Reach 300 skill in Alchemy for the first time."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/62014",
+      "criteria": [
+        {
+          "name": {
+            "zh": "300点炼金术技能",
+            "en": "300 Alchemy Skill"
+          },
+          "ids": {
+            "62014": [
+              111540,
+              221508
+            ],
+            "63998": [
+              117721,
+              234095
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 62015,
+      "duplicateIds": [
+        63999
+      ],
+      "title": {
+        "zh": "中级锻造",
+        "en": "Journeyman Blacksmith"
+      },
+      "category": "profession",
+      "description": {
+        "zh": "首次达到150点锻造技能。",
+        "en": "Reach 150 skill in Blacksmithing for the first time."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/62015",
+      "criteria": [
+        {
+          "name": {
+            "zh": "150点锻造技能",
+            "en": "150 Blacksmithing Skill"
+          },
+          "ids": {
+            "62015": [
+              111541,
+              221510
+            ],
+            "63999": [
+              117722,
+              234097
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 62016,
+      "duplicateIds": [
+        64000
+      ],
+      "title": {
+        "zh": "高级锻造",
+        "en": "Expert Blacksmith"
+      },
+      "category": "profession",
+      "description": {
+        "zh": "首次达到225点锻造技能。",
+        "en": "Reach 225 skill in Blacksmithing for the first time."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/62016",
+      "criteria": [
+        {
+          "name": {
+            "zh": "225点锻造技能",
+            "en": "225 Blacksmithing Skill"
+          },
+          "ids": {
+            "62016": [
+              111541,
+              221512
+            ],
+            "64000": [
+              117722,
+              234099
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 62017,
+      "duplicateIds": [
+        64001
+      ],
+      "title": {
+        "zh": "专家级锻造",
+        "en": "Artisan Blacksmith"
+      },
+      "category": "profession",
+      "description": {
+        "zh": "首次达到300点锻造技能。",
+        "en": "Reach 300 skill in Blacksmithing for the first time."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/62017",
+      "criteria": [
+        {
+          "name": {
+            "zh": "300点锻造技能",
+            "en": "300 Blacksmithing Skill"
+          },
+          "ids": {
+            "62017": [
+              111541,
+              221514
+            ],
+            "64001": [
+              117722,
+              234101
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 62018,
+      "duplicateIds": [
+        64002
+      ],
+      "title": {
+        "zh": "中级附魔",
+        "en": "Journeyman Enchanter"
+      },
+      "category": "profession",
+      "description": {
+        "zh": "首次达到150点附魔技能。",
+        "en": "Reach 150 skill in Enchanting for the first time."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/62018",
+      "criteria": [
+        {
+          "name": {
+            "zh": "150点附魔技能",
+            "en": "150 Enchanting Skill"
+          },
+          "ids": {
+            "62018": [
+              111542,
+              221516
+            ],
+            "64002": [
+              117723,
+              234103
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 62019,
+      "duplicateIds": [
+        64003
+      ],
+      "title": {
+        "zh": "高级附魔",
+        "en": "Expert Enchanter"
+      },
+      "category": "profession",
+      "description": {
+        "zh": "首次达到225点附魔技能。",
+        "en": "Reach 225 skill in Enchanting for the first time."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/62019",
+      "criteria": [
+        {
+          "name": {
+            "zh": "225点附魔技能",
+            "en": "225 Enchanting Skill"
+          },
+          "ids": {
+            "62019": [
+              111542,
+              221518
+            ],
+            "64003": [
+              117723,
+              234105
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 62020,
+      "duplicateIds": [
+        64004
+      ],
+      "title": {
+        "zh": "专家级附魔",
+        "en": "Artisan Enchanter"
+      },
+      "category": "profession",
+      "description": {
+        "zh": "首次达到300点附魔技能。",
+        "en": "Reach 300 skill in Enchanting for the first time."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/62020",
+      "criteria": [
+        {
+          "name": {
+            "zh": "300点附魔技能",
+            "en": "300 Enchanting Skill"
+          },
+          "ids": {
+            "62020": [
+              111542,
+              221520
+            ],
+            "64004": [
+              117723,
+              234107
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 62021,
+      "duplicateIds": [
+        64005
+      ],
+      "title": {
+        "zh": "中级工程学",
+        "en": "Journeyman Engineer"
+      },
+      "category": "profession",
+      "description": {
+        "zh": "首次达到150点工程学技能。",
+        "en": "Reach 150 skill in Engineering for the first time."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/62021",
+      "criteria": [
+        {
+          "name": {
+            "zh": "150点工程学技能",
+            "en": "150 Engineering Skill"
+          },
+          "ids": {
+            "62021": [
+              111543,
+              221522
+            ],
+            "64005": [
+              117724,
+              234109
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 62022,
+      "duplicateIds": [
+        64006
+      ],
+      "title": {
+        "zh": "高级工程学",
+        "en": "Expert Engineer"
+      },
+      "category": "profession",
+      "description": {
+        "zh": "首次达到225点工程学技能。",
+        "en": "Reach 225 skill in Engineering for the first time."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/62022",
+      "criteria": [
+        {
+          "name": {
+            "zh": "225点工程学技能",
+            "en": "225 Engineering Skill"
+          },
+          "ids": {
+            "62022": [
+              111543,
+              221524
+            ],
+            "64006": [
+              117724,
+              234111
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 62023,
+      "duplicateIds": [
+        64007
+      ],
+      "title": {
+        "zh": "专家级工程学",
+        "en": "Artisan Engineer"
+      },
+      "category": "profession",
+      "description": {
+        "zh": "首次达到300点工程学技能。",
+        "en": "Reach 300 skill in Engineering for the first time."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/62023",
+      "criteria": [
+        {
+          "name": {
+            "zh": "300点工程学技能",
+            "en": "300 Engineering Skill"
+          },
+          "ids": {
+            "62023": [
+              111543,
+              221526
+            ],
+            "64007": [
+              117724,
+              234113
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 62024,
+      "duplicateIds": [
+        64008
+      ],
+      "title": {
+        "zh": "中级制皮",
+        "en": "Journeyman Leatherworker"
+      },
+      "category": "profession",
+      "description": {
+        "zh": "首次达到150点制皮技能。",
+        "en": "Reach 150 skill in Leatherworking for the first time."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/62024",
+      "criteria": [
+        {
+          "name": {
+            "zh": "150点制皮技能",
+            "en": "150 Leatherworking Skill"
+          },
+          "ids": {
+            "62024": [
+              111544,
+              221528
+            ],
+            "64008": [
+              117725,
+              234115
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 62025,
+      "duplicateIds": [
+        64009
+      ],
+      "title": {
+        "zh": "高级制皮",
+        "en": "Expert Leatherworker"
+      },
+      "category": "profession",
+      "description": {
+        "zh": "首次达到225点制皮技能。",
+        "en": "Reach 225 skill in Leatherworking for the first time."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/62025",
+      "criteria": [
+        {
+          "name": {
+            "zh": "225点制皮技能",
+            "en": "225 Leatherworking Skill"
+          },
+          "ids": {
+            "62025": [
+              111544,
+              221530
+            ],
+            "64009": [
+              117725,
+              234117
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 62026,
+      "duplicateIds": [
+        64010
+      ],
+      "title": {
+        "zh": "专家级制皮",
+        "en": "Artisan Leatherworker"
+      },
+      "category": "profession",
+      "description": {
+        "zh": "首次达到300点制皮技能。",
+        "en": "Reach 300 skill in Leatherworking for the first time."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/62026",
+      "criteria": [
+        {
+          "name": {
+            "zh": "300点制皮技能",
+            "en": "300 Leatherworking Skill"
+          },
+          "ids": {
+            "62026": [
+              111544,
+              221532
+            ],
+            "64010": [
+              117725,
+              234119
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 62028,
+      "duplicateIds": [
+        64011
+      ],
+      "title": {
+        "zh": "中级裁缝",
+        "en": "Journeyman Tailor"
+      },
+      "category": "profession",
+      "description": {
+        "zh": "首次达到150点裁缝技能。",
+        "en": "Reach 150 skill in Tailoring for the first time."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/62028",
+      "criteria": [
+        {
+          "name": {
+            "zh": "150点裁缝技能",
+            "en": "150 Tailoring Skill"
+          },
+          "ids": {
+            "62028": [
+              111545,
+              221534
+            ],
+            "64011": [
+              117726,
+              234121
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 62029,
+      "duplicateIds": [
+        64012
+      ],
+      "title": {
+        "zh": "高级裁缝",
+        "en": "Expert Tailor"
+      },
+      "category": "profession",
+      "description": {
+        "zh": "首次达到225点裁缝技能。",
+        "en": "Reach 225 skill in Tailoring for the first time."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/62029",
+      "criteria": [
+        {
+          "name": {
+            "zh": "225点裁缝技能",
+            "en": "225 Tailoring Skill"
+          },
+          "ids": {
+            "62029": [
+              111545,
+              221536
+            ],
+            "64012": [
+              117726,
+              234123
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 62030,
+      "duplicateIds": [
+        64013
+      ],
+      "title": {
+        "zh": "专家级裁缝",
+        "en": "Artisan Tailor"
+      },
+      "category": "profession",
+      "description": {
+        "zh": "首次达到300点裁缝技能。",
+        "en": "Reach 300 skill in Tailoring for the first time."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/62030",
+      "criteria": [
+        {
+          "name": {
+            "zh": "300点裁缝技能",
+            "en": "300 Tailoring Skill"
+          },
+          "ids": {
+            "62030": [
+              111545,
+              221538
+            ],
+            "64013": [
+              117726,
+              234125
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 62031,
+      "duplicateIds": [
+        64016
+      ],
+      "title": {
+        "zh": "新手探地者",
+        "en": "Novice Spelunker"
+      },
+      "category": "dungeon",
+      "description": {
+        "zh": "完成以下地下城。",
+        "en": "Complete the following dungeons."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/62031",
+      "criteria": [
+        {
+          "name": {
+            "zh": "怒焰裂谷或领主大厅",
+            "en": "Ragefire Chasm or Hall of Thanes"
+          },
+          "ids": {
+            "62031": [
+              19213,
+              230766
+            ],
+            "64016": [
+              117733,
+              234135
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "洛丹伦废墟",
+            "en": "Ruins of Lordaeron"
+          },
+          "ids": {
+            "62031": [
+              116049,
+              230760
+            ],
+            "64016": [
+              117729,
+              234131
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "哀嚎洞穴",
+            "en": "Wailing Caverns"
+          },
+          "ids": {
+            "62031": [
+              18524,
+              230763
+            ],
+            "64016": [
+              117732,
+              234134
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "死亡矿井",
+            "en": "The Deadmines"
+          },
+          "ids": {
+            "62031": [
+              3262,
+              230762
+            ],
+            "64016": [
+              117731,
+              234133
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "影牙城堡",
+            "en": "Shadowfang Keep"
+          },
+          "ids": {
+            "62031": [
+              3263,
+              231426
+            ],
+            "64016": [
+              117734,
+              234136
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "挖掘场：湿地",
+            "en": "Excavation Site: Wetlands"
+          },
+          "ids": {
+            "62031": [
+              116054,
+              230761
+            ],
+            "64016": [
+              117730,
+              234132
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 6
+    },
+    {
+      "id": 62032,
+      "duplicateIds": [
+        64017
+      ],
+      "title": {
+        "zh": "熟练探地者",
+        "en": "Experienced Spelunker"
+      },
+      "category": "dungeon",
+      "description": {
+        "zh": "完成以下地下城。",
+        "en": "Complete the following dungeons."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/62032",
+      "criteria": [
+        {
+          "name": {
+            "zh": "达拉然城",
+            "en": "City of Dalaran"
+          },
+          "ids": {
+            "62032": [
+              116050,
+              230769
+            ],
+            "64017": [
+              117735,
+              234138
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "黑暗深渊",
+            "en": "Blackfathom Deeps"
+          },
+          "ids": {
+            "62032": [
+              18526,
+              230771
+            ],
+            "64017": [
+              117737,
+              234140
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "诺莫瑞根",
+            "en": "Gnomeregan"
+          },
+          "ids": {
+            "62032": [
+              18529,
+              230772
+            ],
+            "64017": [
+              117738,
+              234141
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "沉没之城",
+            "en": "The Drowned City"
+          },
+          "ids": {
+            "62032": [
+              116053,
+              230770
+            ],
+            "64017": [
+              117736,
+              234139
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "血色修道院：墓地",
+            "en": "Scarlet Monastery: Graveyard"
+          },
+          "ids": {
+            "62032": [
+              116058,
+              230774
+            ],
+            "64017": [
+              117740,
+              234143
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "血色修道院：图书馆",
+            "en": "Scarlet Monastery: Library"
+          },
+          "ids": {
+            "62032": [
+              116059,
+              230775
+            ],
+            "64017": [
+              117741,
+              234144
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "血色修道院：军械库",
+            "en": "Scarlet Monastery: Armory"
+          },
+          "ids": {
+            "62032": [
+              116060,
+              230776
+            ],
+            "64017": [
+              117742,
+              234145
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "血色修道院：大教堂",
+            "en": "Scarlet Monastery: Cathedral"
+          },
+          "ids": {
+            "62032": [
+              3264,
+              230777
+            ],
+            "64017": [
+              117743,
+              234146
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "剃刀沼泽",
+            "en": "Razorfen Kraul"
+          },
+          "ids": {
+            "62032": [
+              18528,
+              230773
+            ],
+            "64017": [
+              117739,
+              234142
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "克罗多克要塞",
+            "en": "Krol'dok Stronghold"
+          },
+          "ids": {
+            "62032": [
+              116052,
+              230778
+            ],
+            "64017": [
+              117744,
+              234147
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 10
+    },
+    {
+      "id": 62033,
+      "duplicateIds": [
+        64018
+      ],
+      "title": {
+        "zh": "高阶探地者",
+        "en": "Master Spelunker"
+      },
+      "category": "dungeon",
+      "description": {
+        "zh": "完成以下地下城。",
+        "en": "Complete the following dungeons."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/62033",
+      "criteria": [
+        {
+          "name": {
+            "zh": "剃刀高地",
+            "en": "Razorfen Downs"
+          },
+          "ids": {
+            "62033": [
+              18530,
+              230780
+            ],
+            "64018": [
+              117745,
+              234149
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "奥达曼",
+            "en": "Uldaman"
+          },
+          "ids": {
+            "62033": [
+              18531,
+              230781
+            ],
+            "64018": [
+              117746,
+              234150
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "祖尔法拉克",
+            "en": "Zul'Farrak"
+          },
+          "ids": {
+            "62033": [
+              3265,
+              230782
+            ],
+            "64018": [
+              117747,
+              234151
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "玛拉顿",
+            "en": "Maraudon"
+          },
+          "ids": {
+            "62033": [
+              18532,
+              230783
+            ],
+            "64018": [
+              117748,
+              234152
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "奥卡兹监狱",
+            "en": "Alcaz Prison"
+          },
+          "ids": {
+            "62033": [
+              116057,
+              230784
+            ],
+            "64018": [
+              117749,
+              234153
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "阿塔哈卡神庙",
+            "en": "The Temple of Atal'Hakkar"
+          },
+          "ids": {
+            "62033": [
+              18533,
+              230785
+            ],
+            "64018": [
+              117750,
+              234154
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "黑石深渊",
+            "en": "Blackrock Depths"
+          },
+          "ids": {
+            "62033": [
+              3266,
+              230786
+            ],
+            "64018": [
+              117751,
+              234155
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "黑喉要塞",
+            "en": "Blackmaw Hold"
+          },
+          "ids": {
+            "62033": [
+              116055,
+              230796
+            ],
+            "64018": [
+              117761,
+              234165
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "黑石塔下层",
+            "en": "Lower Blackrock Spire"
+          },
+          "ids": {
+            "62033": [
+              18534,
+              230787
+            ],
+            "64018": [
+              117752,
+              234156
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "黑石塔上层",
+            "en": "Upper Blackrock Spire"
+          },
+          "ids": {
+            "62033": [
+              3268,
+              230788
+            ],
+            "64018": [
+              117753,
+              234157
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "通灵学院",
+            "en": "Scholomance"
+          },
+          "ids": {
+            "62033": [
+              19263,
+              230789
+            ],
+            "64018": [
+              117754,
+              234158
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "斯坦索姆：血色区",
+            "en": "Stratholme: Live"
+          },
+          "ids": {
+            "62033": [
+              119884,
+              230790
+            ],
+            "64018": [
+              117755,
+              234159
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "斯坦索姆：亡灵区",
+            "en": "Stratholme: Dead"
+          },
+          "ids": {
+            "62033": [
+              18471,
+              230791
+            ],
+            "64018": [
+              117756,
+              234160
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "厄运之槌：东",
+            "en": "Dire Maul: East"
+          },
+          "ids": {
+            "62033": [
+              545,
+              230792
+            ],
+            "64018": [
+              117757,
+              234161
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "厄运之槌：北",
+            "en": "Dire Maul: North"
+          },
+          "ids": {
+            "62033": [
+              18535,
+              230793
+            ],
+            "64018": [
+              117758,
+              234162
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "厄运之槌：西",
+            "en": "Dire Maul: West"
+          },
+          "ids": {
+            "62033": [
+              546,
+              230794
+            ],
+            "64018": [
+              117759,
+              234163
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "塑造者之台",
+            "en": "The Shaper's Terrace"
+          },
+          "ids": {
+            "62033": [
+              116056,
+              230795
+            ],
+            "64018": [
+              117760,
+              234164
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 17
+    },
+    {
+      "id": 62034,
+      "duplicateIds": [
+        64019
+      ],
+      "title": {
+        "zh": "荒野征服者",
+        "en": "Conqueror of the Wilds"
+      },
+      "category": "raid",
+      "description": {
+        "zh": "在海加尔峰击败下列首领。",
+        "en": "Defeat the following encounters in Hyjal Summit."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/62034",
+      "criteria": [
+        {
+          "name": {
+            "zh": "班达拉尔",
+            "en": "Bandalar"
+          },
+          "ids": {
+            "62034": [
+              116081,
+              230812
+            ],
+            "64019": [
+              117762,
+              234167
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "腐朽古树",
+            "en": "Ancient of Decay"
+          },
+          "ids": {
+            "62034": [
+              116079,
+              230813
+            ],
+            "64019": [
+              117763,
+              234168
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "迷时军团",
+            "en": "Time-Lost Battalion"
+          },
+          "ids": {
+            "62034": [
+              116084,
+              230814
+            ],
+            "64019": [
+              117764,
+              234169
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "希尔维斯翠丝·暮歌",
+            "en": "Sylvestris Dusksong"
+          },
+          "ids": {
+            "62034": [
+              119832,
+              230815
+            ],
+            "64019": [
+              117765,
+              234170
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "老暮暗潜伏者",
+            "en": "Old Gloomlurker"
+          },
+          "ids": {
+            "62034": [
+              116076,
+              230816
+            ],
+            "64019": [
+              117766,
+              234171
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "深渊者加拉里斯",
+            "en": "Gharalis the Abyssal"
+          },
+          "ids": {
+            "62034": [
+              119831,
+              230817
+            ],
+            "64019": [
+              117767,
+              234172
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "鬼影缠身的卡斯里斯",
+            "en": "Kathris the Haunted"
+          },
+          "ids": {
+            "62034": [
+              116073,
+              230818
+            ],
+            "64019": [
+              117768,
+              234173
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "阿娜拉·寒风",
+            "en": "Anara Chillwind"
+          },
+          "ids": {
+            "62034": [
+              116078,
+              230819
+            ],
+            "64019": [
+              117769,
+              234174
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "长者敏德雷尔",
+            "en": "Elder Minderel"
+          },
+          "ids": {
+            "62034": [
+              119830,
+              230820
+            ],
+            "64019": [
+              117770,
+              234175
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "追踪者静风",
+            "en": "Tracker Stillwind"
+          },
+          "ids": {
+            "62034": [
+              116080,
+              230821
+            ],
+            "64019": [
+              117771,
+              234176
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "荆棘议会",
+            "en": "Council of Thorns"
+          },
+          "ids": {
+            "62034": [
+              119828,
+              230822
+            ],
+            "64019": [
+              117772,
+              234177
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "缚梦者尼苏斯",
+            "en": "Nythus the Dreambound"
+          },
+          "ids": {
+            "62034": [
+              119829,
+              230823
+            ],
+            "64019": [
+              117773,
+              234178
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "荒野之王",
+            "en": "The Wild King"
+          },
+          "ids": {
+            "62034": [
+              116070,
+              230824
+            ],
+            "64019": [
+              117774,
+              234179
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 13
+    },
+    {
+      "id": 62035,
+      "duplicateIds": [
+        64020
+      ],
+      "title": {
+        "zh": "深穴征服者",
+        "en": "Conqueror of the Deeps"
+      },
+      "category": "raid",
+      "description": {
+        "zh": "在深穴击败下列首领。",
+        "en": "Defeat the following encounters in the Barrow Deeps."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/62035",
+      "criteria": [
+        {
+          "name": {
+            "zh": "寒嚎",
+            "en": "Chillhowl"
+          },
+          "ids": {
+            "62035": [
+              116067,
+              230806
+            ],
+            "64020": [
+              119835,
+              234187
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "长者纠爪",
+            "en": "Elder Tangleclaw"
+          },
+          "ids": {
+            "62035": [
+              116062,
+              230801
+            ],
+            "64020": [
+              119836,
+              234182
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "恐网者卡利斯",
+            "en": "Khalith the Dreadspinner"
+          },
+          "ids": {
+            "62035": [
+              116063,
+              230802
+            ],
+            "64020": [
+              119833,
+              234183
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "悲伤之井",
+            "en": "Well of Sorrow"
+          },
+          "ids": {
+            "62035": [
+              116065,
+              230804
+            ],
+            "64020": [
+              119834,
+              234185
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "阿梅斯拉克斯",
+            "en": "Amethrax"
+          },
+          "ids": {
+            "62035": [
+              116064,
+              230803
+            ],
+            "64020": [
+              119837,
+              234184
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "德利纳尔·歌木",
+            "en": "Del'lynar Songwood"
+          },
+          "ids": {
+            "62035": [
+              116066,
+              230805
+            ],
+            "64020": [
+              119838,
+              234186
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "拉弗斯与达莉莎",
+            "en": "Ravus and Darlissa"
+          },
+          "ids": {
+            "62035": [
+              116068,
+              230807
+            ],
+            "64020": [
+              119839,
+              234188
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "索尼娅·暗影之谷",
+            "en": "Sonya Darkhallow"
+          },
+          "ids": {
+            "62035": [
+              116061,
+              230800
+            ],
+            "64020": [
+              119840,
+              234181
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 8
+    },
+    {
+      "id": 62041,
+      "duplicateIds": [
+        64021
+      ],
+      "title": {
+        "zh": "等级 3",
+        "en": "Rank 3"
+      },
+      "category": "pvpRank",
+      "description": {
+        "zh": "在PvP荣誉系统中达到中士军衔。",
+        "en": "Reach the rank of Sergeant in the Player vs. Player Honor System."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/62041",
+      "criteria": [
+        {
+          "name": {
+            "zh": "荣誉等级达到 3",
+            "en": "Reach PvP rank 3"
+          },
+          "ids": {
+            "62041": [
+              116036,
+              230740
+            ],
+            "64021": [
+              117783,
+              234190
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 62042,
+      "duplicateIds": [
+        64022
+      ],
+      "title": {
+        "zh": "等级 7",
+        "en": "Rank 7"
+      },
+      "category": "pvpRank",
+      "description": {
+        "zh": "在PvP荣誉系统中达到骑士中尉或血卫士军衔。",
+        "en": "Reach the rank of Knight-Lieutenant or Blood Guard in the Player vs. Player Honor System."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/62042",
+      "criteria": [
+        {
+          "name": {
+            "zh": "荣誉等级达到 7",
+            "en": "Reach PvP rank 7"
+          },
+          "ids": {
+            "62042": [
+              116036,
+              230742
+            ],
+            "64022": [
+              117783,
+              234192
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 62043,
+      "duplicateIds": [
+        64023
+      ],
+      "title": {
+        "zh": "等级 10",
+        "en": "Rank 10"
+      },
+      "category": "pvpRank",
+      "description": {
+        "zh": "在PvP荣誉系统中达到少校或勇士军衔。",
+        "en": "Reach the rank of Lieutenant-Commander or Champion in the Player vs. Player Honor System."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/62043",
+      "criteria": [
+        {
+          "name": {
+            "zh": "荣誉等级达到 10",
+            "en": "Reach PvP rank 10"
+          },
+          "ids": {
+            "62043": [
+              116036,
+              230744
+            ],
+            "64023": [
+              117783,
+              234194
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 62044,
+      "duplicateIds": [
+        64024
+      ],
+      "title": {
+        "zh": "等级 13",
+        "en": "Rank 13"
+      },
+      "category": "pvpRank",
+      "description": {
+        "zh": "在PvP荣誉系统中达到元帅或督军军衔。",
+        "en": "Reach the rank of Field Marshal or Warlord in the Player vs. Player Honor System."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/62044",
+      "criteria": [
+        {
+          "name": {
+            "zh": "荣誉等级达到 13",
+            "en": "Reach PvP rank 13"
+          },
+          "ids": {
+            "62044": [
+              116036,
+              230746
+            ],
+            "64024": [
+              117783,
+              234196
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 62045,
+      "duplicateIds": [
+        64025
+      ],
+      "title": {
+        "zh": "等级 14",
+        "en": "Rank 14"
+      },
+      "category": "pvpRank",
+      "description": {
+        "zh": "在PvP荣誉系统中达到大元帅或高阶督军军衔。",
+        "en": "Reach the rank of Grand Marshal or High Warlord in the Player vs. Player Honor System."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/62045",
+      "criteria": [
+        {
+          "name": {
+            "zh": "荣誉等级达到 14",
+            "en": "Reach PvP rank 14"
+          },
+          "ids": {
+            "62045": [
+              116036,
+              230748
+            ],
+            "64025": [
+              117783,
+              234198
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 62046,
+      "duplicateIds": [
+        64026
+      ],
+      "title": {
+        "zh": "奥特兰克山谷主宰",
+        "en": "Master of Alterac Valley"
+      },
+      "category": "pvpReputation",
+      "description": {
+        "zh": "在霜狼氏族或雷矛卫队中达到崇拜声望。",
+        "en": "Reach exalted reputation with the Frostwolf Clan or Stormpike Guard."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/62046",
+      "criteria": [
+        {
+          "name": {
+            "zh": "在霜狼氏族中达到崇拜声望",
+            "en": "Reach exalted reputation with the Frostwolf Clan"
+          },
+          "ids": {
+            "62046": [
+              111556,
+              221566
+            ],
+            "64026": [
+              117784,
+              234200
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "在雷矛卫队中达到崇拜声望",
+            "en": "Reach exalted reputation with the Stormpike Guard"
+          },
+          "ids": {
+            "62046": [
+              111557,
+              221567
+            ],
+            "64026": [
+              117785,
+              234201
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 62047,
+      "duplicateIds": [
+        64027
+      ],
+      "title": {
+        "zh": "阿拉希盆地主宰",
+        "en": "Master of Arathi Basin"
+      },
+      "category": "pvpReputation",
+      "description": {
+        "zh": "在污染者或阿拉索联军中达到崇拜声望。",
+        "en": "Reach exalted reputation with the Defilers or League of Arathor."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/62047",
+      "criteria": [
+        {
+          "name": {
+            "zh": "在污染者中达到崇拜声望",
+            "en": "Reach exalted reputation with The Defilers"
+          },
+          "ids": {
+            "62047": [
+              111558,
+              221569
+            ],
+            "64027": [
+              117786,
+              234203
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "在阿拉索联军中达到崇拜声望",
+            "en": "Reach exalted reputation with the League of Arathor"
+          },
+          "ids": {
+            "62047": [
+              111559,
+              221570
+            ],
+            "64027": [
+              117787,
+              234204
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 62048,
+      "duplicateIds": [
+        64028
+      ],
+      "title": {
+        "zh": "战歌峡谷主宰",
+        "en": "Master of Warsong Gulch"
+      },
+      "category": "pvpReputation",
+      "description": {
+        "zh": "在战歌氏族或银翼要塞中达到崇拜声望。",
+        "en": "Reach exalted reputation with the Warsong Outriders or Silverwing Sentinels."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/62048",
+      "criteria": [
+        {
+          "name": {
+            "zh": "在战歌氏族中达到崇拜声望",
+            "en": "Reach exalted reputation with the Warsong Outriders"
+          },
+          "ids": {
+            "62048": [
+              111560,
+              221572
+            ],
+            "64028": [
+              117788,
+              234206
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "在银翼要塞中达到崇拜声望",
+            "en": "Reach exalted reputation with the Silverwing Sentinels"
+          },
+          "ids": {
+            "62048": [
+              111561,
+              221573
+            ],
+            "64028": [
+              117789,
+              234207
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 62049,
+      "duplicateIds": [
+        64029
+      ],
+      "title": {
+        "zh": "暗矛群岛主宰",
+        "en": "Master of Darkspear Islands"
+      },
+      "category": "pvpReputation",
+      "description": {
+        "zh": "在暗矛突袭者或塞拉摩远征军中达到崇拜声望。",
+        "en": "Reach exalted reputation with the Darkspear Raiders or Theramore Expeditionary Force."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/62049",
+      "criteria": [
+        {
+          "name": {
+            "zh": "在暗矛突袭者中达到崇拜声望",
+            "en": "Reach exalted reputation with the Darkspear Raiders"
+          },
+          "ids": {
+            "62049": [
+              116035,
+              230737
+            ],
+            "64029": [
+              117790,
+              234209
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "在塞拉摩远征军中达到崇拜声望",
+            "en": "Reach exalted reputation with the Theramore Expeditionary Force"
+          },
+          "ids": {
+            "62049": [
+              116034,
+              230738
+            ],
+            "64029": [
+              117791,
+              234210
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 62054,
+      "duplicateIds": [
+        64014
+      ],
+      "title": {
+        "zh": "让瓦塔拉克公爵安息",
+        "en": "Lord Valthalak Laid to Rest"
+      },
+      "category": "adventure",
+      "description": {
+        "zh": "完成以“热心的建议”开始，以“最后的奖赏”结束的任务线。",
+        "en": "Complete the questline beginning with An Earnest Proposition, and ending with Saving the Best for Last."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/62054",
+      "criteria": [
+        {
+          "name": {
+            "zh": "最后的奖赏 (#97414)",
+            "en": "Saving the Best for Last (#97414)"
+          },
+          "ids": {
+            "62054": [
+              120121,
+              238157
+            ],
+            "64014": [
+              120127,
+              238176
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "最后的奖赏 (#84203)",
+            "en": "Saving the Best for Last (#84203)"
+          },
+          "ids": {
+            "62054": [
+              120118,
+              238158
+            ],
+            "64014": [
+              120128,
+              238177
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "最后的奖赏 (#84202)",
+            "en": "Saving the Best for Last (#84202)"
+          },
+          "ids": {
+            "62054": [
+              120117,
+              238159
+            ],
+            "64014": [
+              120129,
+              238178
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "最后的奖赏 (#84199)",
+            "en": "Saving the Best for Last (#84199)"
+          },
+          "ids": {
+            "62054": [
+              120113,
+              238160
+            ],
+            "64014": [
+              120130,
+              238179
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "最后的奖赏 (#84204)",
+            "en": "Saving the Best for Last (#84204)"
+          },
+          "ids": {
+            "62054": [
+              120119,
+              238161
+            ],
+            "64014": [
+              120131,
+              238180
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "最后的奖赏 (#84207)",
+            "en": "Saving the Best for Last (#84207)"
+          },
+          "ids": {
+            "62054": [
+              120123,
+              238162
+            ],
+            "64014": [
+              120132,
+              238181
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "最后的奖赏 (#84208)",
+            "en": "Saving the Best for Last (#84208)"
+          },
+          "ids": {
+            "62054": [
+              120124,
+              238163
+            ],
+            "64014": [
+              120133,
+              238182
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "最后的奖赏 (#84209)",
+            "en": "Saving the Best for Last (#84209)"
+          },
+          "ids": {
+            "62054": [
+              120125,
+              238164
+            ],
+            "64014": [
+              120134,
+              238183
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "最后的奖赏 (#84196)",
+            "en": "Saving the Best for Last (#84196)"
+          },
+          "ids": {
+            "62054": [
+              120110,
+              238165
+            ],
+            "64014": [
+              120135,
+              238184
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "最后的奖赏 (#97450)",
+            "en": "Saving the Best for Last (#97450)"
+          },
+          "ids": {
+            "62054": [
+              120115,
+              238166
+            ],
+            "64014": [
+              120136,
+              238185
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "最后的奖赏 (#84205)",
+            "en": "Saving the Best for Last (#84205)"
+          },
+          "ids": {
+            "62054": [
+              120120,
+              238167
+            ],
+            "64014": [
+              120137,
+              238186
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "最后的奖赏 (#84210)",
+            "en": "Saving the Best for Last (#84210)"
+          },
+          "ids": {
+            "62054": [
+              120126,
+              238168
+            ],
+            "64014": [
+              120138,
+              238187
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "最后的奖赏 (#84198)",
+            "en": "Saving the Best for Last (#84198)"
+          },
+          "ids": {
+            "62054": [
+              120112,
+              238169
+            ],
+            "64014": [
+              120139,
+              238188
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "最后的奖赏 (#84195)",
+            "en": "Saving the Best for Last (#84195)"
+          },
+          "ids": {
+            "62054": [
+              120109,
+              238170
+            ],
+            "64014": [
+              120140,
+              238189
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "最后的奖赏 (#84197)",
+            "en": "Saving the Best for Last (#84197)"
+          },
+          "ids": {
+            "62054": [
+              120111,
+              238171
+            ],
+            "64014": [
+              120141,
+              238190
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "最后的奖赏 (#84201)",
+            "en": "Saving the Best for Last (#84201)"
+          },
+          "ids": {
+            "62054": [
+              120116,
+              238172
+            ],
+            "64014": [
+              120142,
+              238191
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "最后的奖赏 (#84206)",
+            "en": "Saving the Best for Last (#84206)"
+          },
+          "ids": {
+            "62054": [
+              120122,
+              238173
+            ],
+            "64014": [
+              120143,
+              238192
+            ]
+          }
+        },
+        {
+          "name": {
+            "zh": "最后的奖赏 (#84200)",
+            "en": "Saving the Best for Last (#84200)"
+          },
+          "ids": {
+            "62054": [
+              120114,
+              238174
+            ],
+            "64014": [
+              120144,
+              238193
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 62382,
+      "duplicateIds": [
+        64015
+      ],
+      "title": {
+        "zh": "探索者",
+        "en": "Explorer"
+      },
+      "category": "adventure",
+      "description": {
+        "zh": "拥有一个获得“探索艾泽拉斯”成就的角色。",
+        "en": "Have a character with the Explore Azeroth achievement."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/62382",
+      "criteria": [
+        {
+          "name": {
+            "zh": "探索艾泽拉斯",
+            "en": "Explore Azeroth"
+          },
+          "ids": {
+            "62382": [
+              112686,
+              223520
+            ],
+            "64015": [
+              117728,
+              234129
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 63340,
+      "duplicateIds": [
+        64031
+      ],
+      "title": {
+        "zh": "荣誉之地：第4周",
+        "en": "Field of Honor: Week 4"
+      },
+      "category": "fieldOfHonor",
+      "description": {
+        "zh": "完成荣誉之地：第4周。",
+        "en": "Complete Week 4 of the Field of Honor Journey."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/63340",
+      "criteria": [
+        {
+          "name": {
+            "zh": "完成荣誉之地：第4周",
+            "en": "Complete Field of Honor: Week 4"
+          },
+          "ids": {
+            "63340": [
+              115130,
+              229458
+            ],
+            "64031": [
+              117793,
+              234214
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 63341,
+      "duplicateIds": [
+        64032
+      ],
+      "title": {
+        "zh": "荣誉之地：第7周",
+        "en": "Field of Honor: Week 7"
+      },
+      "category": "fieldOfHonor",
+      "description": {
+        "zh": "完成荣誉之地：第7周。",
+        "en": "Complete Week 7 of the Field of Honor Journey."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/63341",
+      "criteria": [
+        {
+          "name": {
+            "zh": "完成荣誉之地：第7周",
+            "en": "Complete Field of Honor: Week 7"
+          },
+          "ids": {
+            "63341": [
+              115131,
+              229461
+            ],
+            "64032": [
+              117794,
+              234216
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    },
+    {
+      "id": 63342,
+      "duplicateIds": [
+        64033
+      ],
+      "title": {
+        "zh": "荣誉之地：第10周",
+        "en": "Field of Honor: Week 10"
+      },
+      "category": "fieldOfHonor",
+      "description": {
+        "zh": "完成荣誉之地：第10周。",
+        "en": "Complete Week 10 of the Field of Honor Journey."
+      },
+      "reward": {
+        "zh": "获得1点传承点数。",
+        "en": "Earn 1 Legacy Point."
+      },
+      "sourceUrl": "https://wuxianwow.com/achievement/63342",
+      "criteria": [
+        {
+          "name": {
+            "zh": "完成荣誉之地：第10周",
+            "en": "Complete Field of Honor: Week 10"
+          },
+          "ids": {
+            "63342": [
+              115132,
+              229463
+            ],
+            "64033": [
+              117795,
+              234218
+            ]
+          }
+        }
+      ],
+      "criteriaRequired": 1
+    }
+  ]
+}
