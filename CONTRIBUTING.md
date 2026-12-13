@@ -2,7 +2,7 @@
 
 Use synthetic game logs and SavedVariables in tests. Scrub issue reports and example configurations of credentials, account and character information. Keep changes to shared queries independent of transport. Use installable Forever-compatible addons for parser changes and include a short fixture showing the exact field layout.
 
-Use Node.js 22.12+, Python 3.10+, and LuaJIT. Install the pinned Node packages with `npm ci`. For the CBOR tests install the optional Python dependency with `python3 -m pip install -r companion/requirements.txt`.
+Use Node.js 22.12+, Python 3.10+, and LuaJIT. Install the pinned Node packages with `npm ci`. To also run the CBOR tests that use `cbor2` as a reference, install the Python dependencies with `python3 -m pip install -r companion/requirements.txt`.
 
 GitHub Actions runs the offline Node checks, Python unittest discovery and the LuaJIT addon harness. The commands below also cover the synthetic live fixture and tool evaluation.
 

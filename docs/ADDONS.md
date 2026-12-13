@@ -15,8 +15,8 @@ Install third-party addons from their CurseForge pages and select a file compati
 | Addon | Data and tools | Install |
 | --- | --- | --- |
 | BagBrother | Saved equipment, bags, money, level, race, faction and character discovery for `character`, `equipment` and related views. Bagnon or Bagnonium supplies the inventory addon around this library. | [Bagnon](https://www.curseforge.com/wow/addons/bagnon) · [BagBrother](https://www.curseforge.com/wow/addons/bagbrother) |
-| Questie and its Forever QuestieDB module | Saved completion for `journal`. The module’s catalog provides quest chains, prerequisites, NPCs, localized names and reputation rewards. Questie’s zone translations and QuestieDB’s map relationships also label captured locations. The catalog needs `cbor2`. | [Questie](https://www.curseforge.com/wow/addons/questie) |
-| Auctionator | Saved minimum listings, history and posting summaries for `economy`. Also gives the ForeverLink addon the price API for live market captures. Compressed saved price tables need `cbor2`. | [Auctionator](https://www.curseforge.com/wow/addons/auctionator) |
+| Questie and its Forever QuestieDB module | Saved completion for `journal`. The module’s catalog provides quest chains, prerequisites, NPCs, localized names and reputation rewards. Questie’s zone translations and QuestieDB’s map relationships also label captured locations. | [Questie](https://www.curseforge.com/wow/addons/questie) |
+| Auctionator | Saved minimum listings, history and posting summaries for `economy`. Also gives the ForeverLink addon the price API for live market captures. | [Auctionator](https://www.curseforge.com/wow/addons/auctionator) |
 | Journalator | Owner-attributed gold ledger and archive for `economy → income` and `activity → farm`. | [Journalator](https://www.curseforge.com/wow/addons/journalator) |
 | Syndicator | Saved bags, bank, mail and equipped item counts, binding, and cash for `economy → wealth`, `journal → attunements` and planning. | [Syndicator](https://www.curseforge.com/wow/addons/syndicator) |
 
@@ -40,4 +40,4 @@ Install third-party addons from their CurseForge pages and select a file compati
 | DungeonsForeverQuest | **Forever-specific.** Quest reward IDs and names for `journal → next` and gear follow-ups. | [DungeonsForever suite](https://www.curseforge.com/wow/addons/dungeonsforever) |
 | DungeonsForeverSpell | **Forever-specific.** Spell ranks and name aliases for the Hunter loadout audit. | [DungeonsForever suite](https://www.curseforge.com/wow/addons/dungeonsforever) |
 
-For the compressed QuestieDB and Auctionator sources, run `python3 -m pip install -r companion/requirements.txt` in the Python environment used by the companion. Without `cbor2`, the saved quest catalog and compressed prices are unavailable, while uncompressed Auctionator data, Questie completion and live observations still work. Use LuaJIT from a trusted package source and include it on PATH before installing autostart if you need the Lua-based exporters.
+The companion includes a CBOR decoder for compressed QuestieDB and Auctionator tables and uses `cbor2` when it is available. Use LuaJIT from a trusted package source and include it on PATH before installing autostart if you need the Lua-based exporters.

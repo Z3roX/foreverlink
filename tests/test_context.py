@@ -5,7 +5,10 @@ from tempfile import TemporaryDirectory
 import unittest
 import zlib
 
-from optional_cbor import cbor2
+try:
+    import cbor2
+except ImportError:
+    cbor2 = None
 
 import questdb
 from character_context import read_character_context, read_static, load_goals, owner_instance_observations

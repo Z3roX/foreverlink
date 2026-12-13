@@ -80,6 +80,7 @@ else {
   // Unchanged live section guidance updates initialize and the character status view help in tools/list.
   // Community grounding guidance changes only initialize in the self-host and demo fingerprints.
   // Economy history trend guidance changes only tools/list in both fixtures.
-  assert.equal(hash, 'a329098f977347b48ef9ca3a4db36e45d5af04091a089c2f514fb86ee3642aa2')
+  // Verify-before-correcting and per-ruleset auction house guidance change only initialize.
+  assert.equal(hash, '8727ad885f28c8e248b3a71790588f2b98344bc033bf7eb65164f6ac8753e4b4')
   console.log('Self-host and demo status, headers and response bytes match the expected wire contract.')
 }

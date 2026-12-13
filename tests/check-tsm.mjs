@@ -239,6 +239,6 @@ assert.match(tools.find(t => t.name === 'economy').description, /TradeSkillMaste
 assert.match(instructions, /Pricing data from TradeSkillMaster/)
 assert.match(instructions, /tradeskillmaster\.com/)
 assert.match(instructions, /turnover first/)
-assert.match(instructions, /no realms/)
+assert.match(instructions, /Never ask for a realm/)
 assert.ok(!/endorse|official/i.test(liveTools.find(t => t.name === 'price_history').description.match(/TradeSkillMaster[^.]*/)[0]))
 console.log('tsm reference prices ok')
