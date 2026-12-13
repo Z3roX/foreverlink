@@ -124,7 +124,7 @@ export const noStore = {'Cache-Control': 'no-store'}
 export const empty = (status, headers) => new Response(null, {status, headers: {...noStore, ...headers}})
 export const json = (status, body, headers) => Response.json(body, {status, headers: {...noStore, ...headers}})
 export const fail = (status, error, error_description, headers) => json(status, {error, error_description}, headers)
-export const rateLimited = (error, message, seconds) => fail(429, error, message, {'Retry-After': String(seconds)})
+export const rateLimited = (error, message, seconds, headers) => fail(429, error, message, {...headers, 'Retry-After': String(seconds)})
 export const liveInterval = env => integer(env.CLOUD_LIVE_INTERVAL_SECONDS, 30, 600, 30)
 export const idleLiveInterval = 600
 export const socketLiveLimit = (1 << 20) - 1

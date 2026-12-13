@@ -358,20 +358,24 @@ await runtime(async f => {
   const rpc = (token, view) => f.mcp(token, 'tools/call', {name: 'character', arguments: {view}}).then(response => response.json())
   const query = await rpc(first, 'overview')
   assert.equal(query.result.structuredContent.characters[0].id, 'fixture-a')
+  assert.deepEqual((await rpc(first, 'overview')).result, query.result)
+  assert.equal((await (await f.account(a.account_id)).inspect()).data.usage.read, 1)
   assert.equal((await rpc(second, 'private fixture string')).error.code, -32602)
   const stub = await f.usage()
   let rows
   for (let i = 0; i < 50; i++) {
     rows = await stub.usageRows()
-    if (rows.feedback.length === 11 && rows.daily_calls.reduce((n, row) => n + row.calls, 0) === 15) break
+    if (rows.feedback.length === 11 && rows.daily_calls.reduce((n, row) => n + row.calls, 0) === 16) break
     await new Promise(resolve => setTimeout(resolve, 10))
   }
   assert.equal(rows.feedback.length, 11)
   assert.equal(rows.daily_accounts.length, 2)
   assert.equal(new Set(rows.feedback.map(row => row.account_hash)).size, 2)
-  assert.equal(rows.daily_calls.reduce((n, row) => n + row.calls, 0), 15)
+  assert.equal(rows.daily_calls.reduce((n, row) => n + row.calls, 0), 16)
   assert.ok(rows.daily_calls.some(row => row.tool === 'send_feedback' && row.view === '-' && row.outcome === '-32029'))
-  assert.ok(rows.daily_calls.some(row => row.tool === 'character' && row.view === 'overview' && row.client === 'chatgpt' && row.result_bytes > 0))
+  const overview = rows.daily_calls.filter(row => row.tool === 'character' && row.view === 'overview' && row.client === 'chatgpt')
+  assert.equal(overview.reduce((n, row) => n + row.calls, 0), 2)
+  assert.ok(overview.every(row => row.result_bytes > 0))
   assert.doesNotMatch(JSON.stringify(rows), /fixture-a|fixture-b|private fixture string|fixture@example/)
   await stub.seedExpired()
   await stub.pruneForTest()
@@ -1289,6 +1293,37 @@ await test('global authenticated request budget spans accounts and resets', () =
 const exemptId = 'owner-fixture-account1'
 const exemptVars = {CLOUD_EXEMPT_ACCOUNTS: ` ,invalid, ${exemptId} , ${exemptId},`}
 const sources = {name: 'character', arguments: {view: 'sources'}}
+await test('identical same-capture reads share local and global admission, and use their own RPC IDs', () => runtime(async f => {
+  const owner = await f.signUp()
+  const client = await (await f.register(callbacks[0])).json()
+  const tokens = await f.link(owner, client)
+  const stub = await f.account(owner.account_id)
+  const snapshot = (copper, generation) => ({...fixtures.a, generation,
+    characters: [{...fixtures.a.characters[0], copper}]})
+  const at = Math.floor(Date.now() / 1000)
+  assert.equal((await f.put('/snapshot', owner.upload_token, snapshot(10101, at))).status, 204)
+  const ask = (id, args = {view: 'overview', lang: 'en'}) => f.post('/mcp',
+    JSON.stringify({jsonrpc: '2.0', id, method: 'tools/call', params: {name: 'character', arguments: args}}),
+    auth(tokens.access_token), 'application/json')
+  const replies = await Promise.all([ask(1), ask('retry', {lang: 'en', view: 'overview'})])
+  assert.deepEqual(replies.map(r => r.status), [200, 200])
+  const [first, retry] = await Promise.all(replies.map(r => r.json()))
+  assert.deepEqual([first.id, retry.id], [1, 'retry'])
+  assert.deepEqual(first.result, retry.result)
+  assert.equal((await stub.inspect()).data.usage.read, 1)
+  assert.equal((await f.put('/snapshot', owner.upload_token, snapshot(20202, at + 1))).status, 204)
+  const refreshed = await (await ask(3)).json()
+  assert.notDeepEqual(first.result, refreshed.result)
+  assert.equal((await stub.inspect()).data.usage.read, 2)
+  const limited = await ask(4, {view: 'status'})
+  assert.equal(limited.status, 429)
+  assert.equal(limited.headers.get('X-Cloud-Quota-Lane'), null)
+  assert.ok(Number(limited.headers.get('Retry-After')) > 0)
+  assert.match((await limited.json()).error_description, /Do not retry before/)
+  assert.equal((await f.fieldPost('/revoke', {token: tokens.access_token, client_id: client.client_id})).status, 200)
+  assert.equal((await ask(5)).status, 401)
+}, {CLOUD_DAILY_QUESTIONS: '2', CLOUD_GLOBAL_DAILY_QUESTIONS: '2'}))
+
 async function seedExemptAccount(f) {
   const upload = await credential(options.bindings.CLOUD_SIGNING_KEY, 'u', exemptId)
   assert.equal(await (await f.account(exemptId)).create(upload.hash), true)
@@ -1316,13 +1351,14 @@ await test('only tool calls spend questions and protocol has its own daily limit
   const answer = await mcp('tools/call', sources)
   assert.equal(answer.status, 200)
   assert.ok((await answer.json()).result?.structuredContent)
-  const questionCapped = await mcp('tools/call', sources)
+  const questionCapped = await mcp('tools/call', {name: 'character', arguments: {view: 'status'}})
   assert.equal(questionCapped.status, 429)
   const retry = Number(questionCapped.headers.get('Retry-After'))
   assert.ok(retry > 0 && retry <= 86400)
   const quota = await questionCapped.json()
   assert.equal(quota.error, 'daily_request_quota')
-  assert.match(quota.error_description, new RegExp(`^You've used today's ForeverLink questions\\. They reset in about ${Math.ceil(retry / 3600)} hours?\\.$`))
+  assert.match(quota.error_description, new RegExp(`midnight UTC \\(in about ${Math.ceil(retry / 3600)} hours?\\)`))
+  assert.match(quota.error_description, /Do not retry before the Retry-After time/)
 
   assert.equal((await mcp('ping')).status, 200)
   const protocolCapped = await mcp('ping')
@@ -1343,9 +1379,9 @@ await test('only the allowlisted account exceeds the normal question, upload and
     const stub = await f.account(id)
     await stub.expire('usage', {read: 239, upload: 360, bytes: 16 << 20})
     const tokens = await f.link(account, client)
-    const call = () => f.mcp(tokens.access_token, 'tools/call', sources, exemptId)
-    assert.equal((await call()).status, 200)
-    assert.equal((await call()).status, elevated ? 200 : 429)
+    const call = view => f.mcp(tokens.access_token, 'tools/call', {name: 'character', arguments: {view}}, exemptId)
+    assert.equal((await call('sources')).status, 200)
+    assert.equal((await call('status')).status, elevated ? 200 : 429)
     assert.equal((await f.put('/snapshot', account.upload_token, fixtures.a)).status, elevated ? 204 : 429)
     assert.equal((await stub.inspect()).data.usage.read, elevated ? 241 : 240)
   }
@@ -1384,7 +1420,7 @@ await test('exempt and regular accounts share each service-wide MCP budget', () 
   assert.ok(Number(questionCapped.headers.get('Retry-After')) > 0)
   const questionQuota = await questionCapped.json()
   assert.equal(questionQuota.error, 'global_daily_requests')
-  assert.match(questionQuota.error_description, /^ForeverLink is busy for today\. Try again in about \d+ hours?\.$/)
+  assert.match(questionQuota.error_description, /service-wide question limit.*Do not retry before the Retry-After time/)
 }, {...exemptVars, CLOUD_GLOBAL_DAILY_QUESTIONS: '1', CLOUD_GLOBAL_DAILY_PROTOCOL: '1', CLOUD_GLOBAL_DAILY_UPLOADS: '1'}))
 
 await test('global byte budget is shared across accounts', async () => {
@@ -3406,10 +3442,10 @@ await test('one newest socket handles a pull and a late reply does not extend th
       }
     })
   })
-  const ask = () => f.mcp(tokens.access_token, 'tools/call', {name: 'character', arguments: {view: 'status'}})
-  const firstQuestion = ask()
+  const ask = lang => f.mcp(tokens.access_token, 'tools/call', {name: 'character', arguments: {view: 'status', lang}})
+  const firstQuestion = ask('en')
   const id = await Promise.race([firstPull, firstQuestion.then(() => assert.fail('Question finished before sending a pull'))])
-  const secondQuestion = ask()
+  const secondQuestion = ask('zh')
   await stub.fixtureReleasePull(reads + 2)
   for (const response of await Promise.all([firstQuestion, secondQuestion])) {
     const {feed} = (await response.json()).result.structuredContent
@@ -3448,6 +3484,9 @@ await test('Free fallback polling observes a question without waiting for the id
 
 await test('the status budget cannot consume upload or assistant admission', () => runtime(async f => {
   const owner = await f.signUp()
+  assert.equal((await f.request('/live/status')).status, 401)
+  assert.equal((await f.request('/live/status', {method: 'POST', headers: auth(owner.upload_token)})).status, 405)
+  assert.equal((await f.request('/live/status', {headers: {...auth(owner.upload_token), Origin: 'https://foreign.fixture.example'}})).status, 403)
   const client = await (await f.register(callbacks[0])).json()
   const grants = await f.link(owner, client)
   const polling = () => f.request('/live/status', {headers: auth(owner.upload_token)})

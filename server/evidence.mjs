@@ -1,4 +1,5 @@
-import {profName} from './live-tools.mjs'
+import {craftPageReferences, profName} from './live-tools.mjs'
+import {referenceLookup, REFERENCE_SOURCE} from './reference-prices.mjs'
 import {needsCatalog, needsEquipmentNames} from './tool-query.mjs'
 
 // Fields with no capture time keep a null timestamp. Mixed calculations list their input feeds.
@@ -98,7 +99,7 @@ const MAX_RESPONSE = 48 * 1024
 const upgradeFields = new Set(['item', 'name', 'itemLevel', 'gain', 'owned', 'location', 'source', 'sourceKind',
   'current_unknown', 'needsLevel', 'quest', 'questState', 'origin', 'forever_verified', 'src', 'as_of', 'why'])
 const hasNull = value => value === null || (Array.isArray(value) && value.some(hasNull))
-export function buildToolResult(out, evidence, offset = 0, card = null, replacer) {
+export function buildToolResult(out, evidence, offset = 0, card = null, replacer, craft = null) {
   let truncated = false
   let hasMore = false
   const encoder = new TextEncoder()
@@ -124,7 +125,7 @@ export function buildToolResult(out, evidence, offset = 0, card = null, replacer
     if (Array.isArray(v)) {
       if (inventory.has(v)) return v.map(x => visit(x, inherited, cap, depth + 1))
       const upgrades = upgradeLists.has(v)
-      const pageable = offset !== null && (upgradeLists.size ? upgrades : depth === 1)
+      const pageable = !craft && offset !== null && (upgradeLists.size ? upgrades : depth === 1)
       const start = pageable ? offset : 0
       if (start || v.length - start > cap) truncated = true
       if (pageable && v.length > start + cap) hasMore = true
@@ -153,19 +154,58 @@ export function buildToolResult(out, evidence, offset = 0, card = null, replacer
     }
     return Object.fromEntries([...entries, ...Object.entries(stamp)])
   }
+  const withEvidence = (normalized, rows = evidence.observations) => ({...normalized,
+    evidence: rows.slice(0, 24).map(r => r.as_of == null ? {...r, why: 'No recorded source timestamp'} : r)})
+  // The RPC response carries structured and text representations, including text escaping.
+  const finish = data => ({content: [{type: 'text', text: JSON.stringify(data, replacer)}],
+    structuredContent: card ? {...data, card} : data})
+  const fits = result => encoder.encode(JSON.stringify(result)).byteLength + 1024 <= MAX_RESPONSE
+  if (craft && Array.isArray(out.plans)) {
+    const {plans, ...summary} = out
+    const normalized = visit(summary, evidence, 64)
+    const start = offset ?? 0
+    const page = (end, why) => ({src: 'ForeverLink/response budget', as_of: evidence.as_of, truncated: true, offset: start,
+      ...(end < plans.length ? {nextOffset: end} : {}), why})
+    const buildPage = count => {
+      const end = start + count
+      const selected = craftPageReferences(plans.slice(start, end), referenceLookup(craft.referencePrices, craft.now))
+      const reference = selected.regionReference
+      const observations = reference ? [{src: REFERENCE_SOURCE, as_of: reference.as_of}, ...evidence.observations] : evidence.observations
+      const stamp = {...evidence, observations}
+      const data = withEvidence({...normalized, plans: selected.plans.map(row => visit(row, stamp, Infinity, 2)),
+        ...(reference ? {regionReference: visit(reference, stamp, Infinity, 1)} : {})}, observations)
+      if (start || end < plans.length) data.page = page(end, end < plans.length
+        ? 'Pass nextOffset as offset for more recipes.' : 'Final page of recipes.')
+      return finish(data)
+    }
+    let low = 1
+    let high = Math.min(24, plans.length - start)
+    if (high < 1) return buildPage(0)
+    let best
+    while (low <= high) {
+      const count = Math.floor((low + high) / 2)
+      const result = buildPage(count)
+      if (fits(result)) {
+        best = result
+        low = count + 1
+      } else high = count - 1
+    }
+    if (best) return best
+    const {recipe, recipeId, product} = plans[start]
+    return finish(withEvidence({...normalized, status: 'truncated', plans: [],
+      oversizedRecipe: {recipe, recipeId, item: product.item, src: normalized.src, as_of: plans[start].as_of},
+      page: page(start + 1, 'A single complete recipe exceeds the response budget.')}))
+  }
   for (const cap of upgradeLists.size ? [64, 24, 8, 2, 1] : [64, 24, 8, 2]) {
     truncated = false
     hasMore = false
     const normalized = visit(object(out) ? out : {value: out}, evidence, cap)
-    const observations = evidence.observations.slice(0, 24).map(r => r.as_of == null ? {...r, why: 'No recorded source timestamp'} : r)
-    const data = {...normalized, evidence: observations}
+    const data = withEvidence(normalized)
     if (truncated) data.page = {src: 'ForeverLink/response budget', as_of: evidence.as_of, truncated: true,
       ...(offset !== null ? {offset} : {}), ...(hasMore ? {nextOffset: offset + cap} : {}),
       why: hasMore ? 'Response capped by size. Pass nextOffset as offset for more records.' : 'Response capped by size. Select a narrower view or section.'}
-    const text = JSON.stringify(data, replacer)
-    // The RPC response carries structured and text representations, including text escaping.
-    const result = {content: [{type: 'text', text}], structuredContent: card ? {...data, card} : data}
-    if (encoder.encode(JSON.stringify(result)).byteLength + 1024 <= MAX_RESPONSE) return result
+    const result = finish(data)
+    if (fits(result)) return result
   }
   const data = {src: 'ForeverLink/response budget', as_of: evidence.as_of, status: 'truncated',
     value: null, why: 'Select a narrower view or section to fit the response budget',

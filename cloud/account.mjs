@@ -2,10 +2,11 @@ import {DurableObject} from 'cloudflare:workers'
 import {LiveState} from '../server/live-do.mjs'
 import {dispatchMcp, measureResult, normalizeUpload} from '../server/worker.mjs'
 import {feedbackName} from '../server/feedback.mjs'
+import {resolveTool} from '../server/tool-query.mjs'
 import {background, clientFamily, startMetric} from '../server/usage-metrics.mjs'
 import {reserveFeedback} from '../server/usage-store.mjs'
 import {usageWriter} from './usage.mjs'
-import {accessLifetime, armoryTTL, boundedBody, browserTTL, byteLimit, codeTTL, day, decodeUpload, exemptAccounts, InputError, json, empty, fail, idleTTL, idleLiveInterval, liveInterval, noStore, onboardingTTL, pairLimit, pairTTL,
+import {accessLifetime, armoryTTL, boundedBody, browserTTL, byteLimit, codeTTL, day, decodeUpload, digest, exemptAccounts, InputError, json, empty, fail, idleTTL, idleLiveInterval, liveInterval, noStore, onboardingTTL, pairLimit, pairTTL,
   pairUses, pairWindow, protocolLimit, random, rateLimited, refreshRetryTTL, refreshTTL, registry, signingKeys, questionLimit, uploadLimit, reviewOnly, scope, socketLiveLimit, uploads} from './protocol.mjs'
 
 // Tells companions they may send gzip uploads (see data() in worker.mjs).
@@ -23,14 +24,23 @@ const decoder = new TextDecoder()
 const encoder = new TextEncoder()
 const liveFresh = 5_000
 const recentQuestion = 15 * 60_000
+const readRetryWindow = 10_000
+const maxRecentReads = 24
+const captureReads = new Set(['whoami', 'summary', 'character', 'live_status', 'talents', 'pvp_status', 'quests',
+  'quest_chain', 'attunements', 'reputation', 'reputation_plan', 'next_steps', 'gear_upgrades', 'upgrade_per_gold',
+  'net_worth', 'income', 'price', 'price_history', 'my_auctions', 'vendor_flips', 'craft_plan', 'farm_report',
+  'dungeon_log', 'raid_ready', 'loadout_audit', 'my_combat', 'raid_combat', 'professions'])
+const orderedKeys = (_key, value) => value && typeof value === 'object' && !Array.isArray(value)
+  ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value
 const batchSize = {read: 8, protocol: 8, upload: 4, status: 12}
 const accountRequestLimit = {read: questionLimit, protocol: protocolLimit, upload: uploadLimit, status: () => 120}
 function mcpQuotaMessage(lane, seconds, shared = false) {
   const hours = Math.ceil(seconds / 3600)
   const wait = `about ${hours} ${hours === 1 ? 'hour' : 'hours'}`
-  if (lane === 'read') return shared ? `ForeverLink is busy for today. Try again in ${wait}.`
-    : `You've used today's ForeverLink questions. They reset in ${wait}.`
-  return `ForeverLink daily ${shared ? 'service-wide ' : ''}protocol request limit reached. Try again in ${wait}.`
+  const reason = lane === 'read' ? shared ? "ForeverLink reached today's service-wide question limit."
+    : "You've used today's ForeverLink questions."
+    : `ForeverLink daily ${shared ? 'service-wide ' : ''}protocol request limit reached.`
+  return `${reason} It resets at midnight UTC (in ${wait}). Do not retry before the Retry-After time.`
 }
 const uploadFreshnessInterval = 60 * 60_000
 const fallbackInterval = (env, usage) => env.CLOUD_LIVE_MODE === 'polling' || Date.now() - (usage.lastQuestion ?? 0) <= recentQuestion
@@ -93,6 +103,7 @@ export class CloudAccount extends DurableObject {
   #state
   #pull
   #exempt
+  #recentReads = new Map()
 
   constructor(ctx, env) {
     super(ctx, env)
@@ -245,6 +256,7 @@ export class CloudAccount extends DurableObject {
   }
 
   #clearConnections() {
+    this.#recentReads = new Map()
     this.#kv.put('connect-generation', random(16))
     for (const prefix of ['offer:', 'link:', 'grant:', 'connect-pending:']) {
       for (const [key] of this.#kv.list({prefix})) this.#kv.delete(key)
@@ -253,6 +265,7 @@ export class CloudAccount extends DurableObject {
 
   async #erase() {
     this.#disconnect()
+    this.#recentReads = new Map()
     await this.ctx.storage.deleteAll()
     await registry(this.env).clearPair(this.ctx.id.name).catch(() => {})
     this.#state = undefined
@@ -664,10 +677,10 @@ export class CloudAccount extends DurableObject {
     if (remaining < 1) {
       const message = mcpLane ? mcpQuotaMessage(lane, reset)
         : 'Daily request quota reached. It resets at midnight UTC.'
-      return rateLimited('daily_request_quota', message, reset)
+      return rateLimited('daily_request_quota', message, reset, {'X-Cloud-Quota-Lane': lane})
     }
     if (lane === 'upload' && usage.bytes + bytes > Math.max(byteLimit(this.env), elevated ? 256 << 20 : 0)) {
-      return rateLimited('daily_upload_bytes', 'Daily upload byte quota reached. It resets at midnight UTC.', reset)
+      return rateLimited('daily_upload_bytes', 'Daily upload byte quota reached. It resets at midnight UTC.', reset, {'X-Cloud-Quota-Lane': lane})
     }
     const leases = usage.leases ??= {}
     const lease = leases[lane] ??= {requests: 0, bytes: 0}
@@ -711,6 +724,7 @@ export class CloudAccount extends DurableObject {
     const state = this.#live()
     const saved = kind ? await state.putDocument(kind, doc) : await state.put(doc, market, {checkpoint})
     if (saved === false) return fail(409, 'outdated_upload', 'The upload conflicts with a newer capture or a different character.')
+    this.#recentReads = new Map()
     const label = kind === 'snapshot' ? characterLabel(doc) : undefined
     if (final || !account.lastUpload || Date.now() - account.lastUpload >= uploadFreshnessInterval ||
         (label !== undefined && (!account.saved || account.label !== label))) {
@@ -739,6 +753,102 @@ export class CloudAccount extends DurableObject {
     }
     if (!account || !hash || grant?.access !== hash || grant.accessUntil <= Date.now() || !issuedBy(grant, url.origin)) return null
     return account
+  }
+
+  async #mcp(req, url, account, message) {
+    const call = message?.method === 'tools/call'
+    const params = message?.params
+    const args = params?.arguments
+    const toolArgs = args && typeof args === 'object' && !Array.isArray(args) ? args : {}
+    const read = call && params?.name !== feedbackName
+    const grantKey = 'grant:' + req.headers.get('X-Cloud-Grant')
+    const client = req.headers.get('X-Cloud-Client')
+    const waitUntil = pending => this.ctx.waitUntil(pending)
+    const identity = this.ctx.id.toString()
+    const metric = call && this.env.USAGE ? startMetric(params?.name, toolArgs,
+      client === 'chatgpt' || client === 'claude' ? client : this.#kv.get(grantKey)?.clientFamily ?? 'other',
+      usageWriter(this.env, identity), waitUntil) : undefined
+    const id = message?.id
+    const retryable = read && message.jsonrpc === '2.0' && !account.armory && !toolArgs.armory &&
+      (id === null || Number.isFinite(id) || (typeof id === 'string' && id.length <= 128)) &&
+      captureReads.has(resolveTool(params?.name, toolArgs))
+    const key = retryable ? await digest(JSON.stringify([url.origin, req.headers.get('X-Cloud-Hash'), params], orderedKeys)) : null
+    const connected = read && this.env.CLOUD_LIVE_MODE !== 'polling' &&
+      this.ctx.getWebSockets().some(socket => socket.readyState === WebSocket.OPEN)
+    const admission = await this.ctx.blockConcurrencyWhile(async () => {
+      if (!this.#mcpAccount(req, url)) return mcpDenied(url.origin)
+      const cache = this.#recentReads
+      const now = Date.now()
+      const usage = this.#usage()
+      const hit = key && cache.get(key)
+      if (hit && hit.expires > now && hit.day === usage.day) return {hit}
+      const limited = await this.#admit(read ? 'read' : 'protocol', 0, usage, read && !connected)
+      if (limited) return limited
+      if (!key) return {}
+      const entry = {...Promise.withResolvers(), expires: now + readRetryWindow, day: usage.day}
+      if (cache.size >= maxRecentReads) cache.delete(cache.keys().next().value)
+      cache.set(key, entry)
+      return {entry, cache}
+    })
+    if (admission instanceof Response) {
+      metric?.finish(String(admission.status))
+      return admission
+    }
+    if (admission.hit) {
+      const reply = await admission.hit.promise
+      if (!this.#mcpAccount(req, url)) {
+        metric?.finish('401')
+        return mcpDenied(url.origin)
+      }
+      if (!reply) {
+        metric?.finish('503')
+        return fail(503, 'temporarily_unavailable', 'ForeverLink Cloud could not complete the request. Try again later.')
+      }
+      if (admission.hit.timedOut) metric?.timedOut()
+      return mcpResponse({...reply, id}, url.origin, false, undefined, metric)
+    }
+    if (message?.method === 'initialize') {
+      const family = clientFamily(params?.clientInfo?.name)
+      const grant = family !== 'other' && this.#mcpAccount(req, url) && this.#kv.get(grantKey)
+      if (grant && grant.clientFamily !== family) this.#kv.put(grantKey, {...grant, clientFamily: family})
+    }
+    const {entry} = admission
+    let cache = admission.cache
+    let reply
+    const adapter = this.#adapter(async name => {
+      if (!account.armory && name !== 'armory' && name !== 'official_news' && await this.#freshLive() === 'timeout') {
+        metric?.timedOut()
+        if (entry) entry.timedOut = true
+      }
+      if (!this.#mcpAccount(req, url)) throw Error('Connection ended')
+      // A fresh socket pull can replace the generation before the tool starts reading.
+      if (entry && cache !== this.#recentReads && !this.#recentReads.has(key) && this.#recentReads.size < maxRecentReads) {
+        cache = this.#recentReads
+        cache.set(key, entry)
+      }
+    }, !account.armory)
+    try {
+      const response = await dispatchMcp(message, url.origin, adapter, undefined, (result, observer) => {
+        reply = result
+        return mcpResponse(result, url.origin, read, toolResult => {
+          if (account.armory && toolResult && !toolResult.isError) {
+            const current = this.#account()
+            if (current) this.#kv.put('account', {...current, lastCall: Date.now()})
+          }
+        }, observer)
+      }, {metric, privateLabel: account.label, saveFeedback: row => {
+        if (!this.env.USAGE || !this.#mcpAccount(req, url)) throw Error('Feedback unavailable')
+        if (!reserveFeedback(this.#kv)) return false
+        background(waitUntil, () => usageWriter(this.env, identity, true)(row))
+        return true
+      }})
+      return this.#mcpAccount(req, url) ? response : mcpDenied(url.origin)
+    } finally {
+      if (entry) {
+        if ((!reply?.result || reply.result.isError) && cache.get(key) === entry) cache.delete(key)
+        entry.resolve(reply)
+      }
+    }
   }
 
   async fetch(req) {
@@ -778,7 +888,9 @@ export class CloudAccount extends DurableObject {
         const live = url.pathname === '/live'
         const final = live && req.headers.get('X-Cloud-Game-Closed') === '1'
         const wait = Math.ceil(((usage.lastLive ?? 0) - Date.now()) / 1000 + fallbackInterval(this.env, usage))
-        if (live && !final && req.headers.get('X-Cloud-Checkpoint') !== '1' && wait > 0) return rateLimited('live_interval', 'Live uploads are too frequent.', wait)
+        if (live && !final && req.headers.get('X-Cloud-Checkpoint') !== '1' && wait > 0) {
+          return rateLimited('live_interval', 'Live uploads are too frequent.', wait, {'X-Cloud-Quota-Lane': 'upload'})
+        }
         if (live && !final) usage.lastLive = Date.now()
         const limited = await this.#admit('upload', wire.byteLength, usage)
         if (limited) return limited
@@ -796,46 +908,6 @@ export class CloudAccount extends DurableObject {
     let message
     try { message = JSON.parse(decoder.decode(await boundedBody(req, 32768))) }
     catch (error) { return empty(error instanceof InputError ? error.status : 400) }
-    const call = message?.method === 'tools/call'
-    const feedback = call && message.params?.name === feedbackName
-    const args = message?.params?.arguments
-    const grantKey = 'grant:' + req.headers.get('X-Cloud-Grant')
-    const client = req.headers.get('X-Cloud-Client')
-    const waitUntil = pending => this.ctx.waitUntil(pending)
-    const identity = this.ctx.id.toString()
-    const metric = call && this.env.USAGE ? startMetric(message.params?.name, args && typeof args === 'object' && !Array.isArray(args) ? args : {},
-      client === 'chatgpt' || client === 'claude' ? client : this.#kv.get(grantKey)?.clientFamily ?? 'other',
-      usageWriter(this.env, identity), waitUntil) : undefined
-    const read = call && !feedback
-    const connected = read && this.env.CLOUD_LIVE_MODE !== 'polling' && this.ctx.getWebSockets().some(socket => socket.readyState === WebSocket.OPEN)
-    const limited = await this.ctx.blockConcurrencyWhile(() => this.#admit(read ? 'read' : 'protocol', 0, this.#usage(), read && !connected))
-    if (limited) {
-      metric?.finish(String(limited.status))
-      return limited
-    }
-    if (message?.method === 'initialize') {
-      const family = clientFamily(message.params?.clientInfo?.name)
-      const grant = family !== 'other' && this.#mcpAccount(req, url) && this.#kv.get(grantKey)
-      if (grant && grant.clientFamily !== family) this.#kv.put(grantKey, {...grant, clientFamily: family})
-    }
-    const adapter = this.#adapter(async name => {
-      if (!account.armory && name !== 'armory' && name !== 'official_news') {
-        if (await this.#freshLive() === 'timeout') metric?.timedOut()
-      }
-      if (!this.#mcpAccount(req, url)) throw Error('Connection ended')
-    }, !account.armory)
-    return dispatchMcp(message, url.origin, adapter, undefined, (reply, observer) => mcpResponse(reply, url.origin, read, result => {
-      if (account.armory && result && !result.isError) {
-        const current = this.#account()
-        if (current) {
-          this.#kv.put('account', {...current, lastCall: Date.now()})
-        }
-      }
-    }, observer), {metric, privateLabel: account.label, saveFeedback: row => {
-      if (!this.env.USAGE || !this.#mcpAccount(req, url)) throw Error('Feedback unavailable')
-      if (!reserveFeedback(this.#kv)) return false
-      background(waitUntil, () => usageWriter(this.env, identity, true)(row))
-      return true
-    }})
+    return this.#mcp(req, url, account, message)
   }
 }

@@ -924,7 +924,9 @@ async function data(req, env, url) {
   const progress = socket ? 'socket' : status ? 'status' : isMcp ? 'read' : 'upload'
   const edge = socket ? env.SOCKET_RATE : isMcp ? env.MCP_RATE : env.UPLOAD_RATE
   if (edge && !(await edge.limit({key: progress + ':' + proof.account})).success) {
-    return rateLimited('edge_rate_limit', 'Too many requests. Try again in a minute.', 60)
+    return rateLimited('edge_rate_limit', isMcp
+      ? 'ForeverLink received too many requests in one minute. Do not retry before the Retry-After time.'
+      : 'Too many requests. Try again in a minute.', 60)
   }
   const stub = accountStub(env, proof.account)
   const renewal = !isMcp && proof.renew && req.headers.get('X-ForeverLink-Key-Renewal') === '1'
@@ -957,11 +959,12 @@ const secure = {
   'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
 }
 const metricRoutes = new Set(['/healthz', '/readyz', '/mcp', '/v1/accounts', '/register', '/authorize',
-  '/token', '/revoke', '/link', '/manage', '/v1/accounts/me', '/v1/accounts/me/recover', '/live/socket', ...uploads.keys()])
+  '/token', '/revoke', '/link', '/manage', '/v1/accounts/me', '/v1/accounts/me/recover', '/live/socket', '/live/status', ...uploads.keys()])
 const connectRoutes = new Set(['/connect/finish', '/v1/connect/request', '/v1/connect/approve'])
 for (const route of connectRoutes) metricRoutes.add(route)
 const quotaReasons = new Set(['daily_request_quota', 'daily_upload_bytes', 'global_daily_requests', 'global_daily_bytes',
   'live_interval', 'signup_limit', 'registration_limit', 'uploads_paused', 'cloud_paused', 'edge_rate_limit'])
+const quotaLanes = new Set(['read', 'protocol', 'upload', 'status'])
 const version = env => /^[\w.-]{1,64}$/.test(env.DEPLOYMENT_VERSION?.id ?? env.CLOUD_DEPLOYMENT_VERSION ?? '')
   ? env.DEPLOYMENT_VERSION?.id ?? env.CLOUD_DEPLOYMENT_VERSION : 'local'
 const latency = ms => ms < 50 ? 'lt50ms' : ms < 250 ? 'lt250ms' : ms < 1000 ? 'lt1s' : ms < 3000 ? 'lt3s' : 'gte3s'
@@ -1005,6 +1008,8 @@ export default {
     }
     const toolError = response.headers.get('X-Cloud-Tool-Error') === '1'
     response.headers.delete('X-Cloud-Tool-Error')
+    const quotaLane = response.headers.get('X-Cloud-Quota-Lane')
+    response.headers.delete('X-Cloud-Quota-Lane')
     if (metricRoutes.has(path)) {
       let quota
       if ([429, 503].includes(response.status) && response.headers.get('Content-Type')?.includes('json')) {
@@ -1013,7 +1018,9 @@ export default {
       }
       const outcome = toolError ? 'tool_error' : response.status === 429 ? 'limited'
         : response.status >= 500 ? 'error' : response.status >= 400 ? 'rejected' : 'success'
-      console.log({route: path, outcome, ...(quota ? {quota} : {}), latency: latency(Date.now() - started), version: version(env)})
+      const lane = response.status === 429 && (quota === 'edge_rate_limit' ? 'edge' : quotaLanes.has(quotaLane) ? quotaLane : null)
+      console.log({route: path, outcome, ...(quota ? {quota} : {}), ...(lane ? {lane} : {}),
+        latency: latency(Date.now() - started), version: version(env)})
     }
     return response
   },

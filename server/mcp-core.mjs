@@ -95,5 +95,6 @@ export function callTool(name, args, input, now = Date.now() / 1000, {renderCard
   const paged = pagedTools.has(name) || (name === 'character' && ['bank', 'bags', 'mail'].includes(args.section))
   const offset = paged ? null : Number.isSafeInteger(args.offset) && args.offset >= 0 ? args.offset : 0
   const card = renderCard ? characterCard(name, out, input, args.lang ?? 'en') : null
-  return buildToolResult(out, evidenceFor(name, out, input, args.id ?? input.owner, args), offset, card, replacer)
+  return buildToolResult(out, evidenceFor(name, out, input, args.id ?? input.owner, args), offset, card, replacer,
+    name === 'craft_plan' ? {referencePrices: input.referencePrices, now} : null)
 }

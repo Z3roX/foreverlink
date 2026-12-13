@@ -971,6 +971,7 @@ function craftPlan(live, snapshot, args, now, db, reference) {
   const chineseRecipe = recipeNamer(snapChar, {lang: 'zh'}, db)
   const englishRecipe = recipeNamer(snapChar, {lang: 'en'}, db)
   const filter = (args.recipe || '').toLowerCase()
+  const itemFilter = typeof args.item === 'string' && /^\d+$/.test(args.item) ? Number(args.item) : args.item
   const rank = RANKS[args.sort] ? args.sort : 'turnover'
   const own = ownAuctionData(live, id, c, snapshot, snapChar, now)
   const {byHouse} = own
@@ -1030,6 +1031,7 @@ function craftPlan(live, snapshot, args, now, db, reference) {
     if (profTerm && !prof.toLowerCase().includes(profTerm) && !String(profName(prof, {lang: 'zh'})).includes(profTerm) &&
         !String(profName(prof, {lang: 'en'}, db, r.data.skillLine)).toLowerCase().includes(profTerm)) continue
     for (const x of r.data.recipes) {
+      if (itemFilter != null && x.item !== itemFilter) continue
       if (filter && ![x.name, chineseRecipe(x), englishRecipe(x)].some(n => String(n ?? '').toLowerCase().includes(filter))) continue
       const bound = boundPlace(x, chineseRecipe, englishRecipe)
       if (bound && !withBound) continue
@@ -1078,8 +1080,10 @@ function craftPlan(live, snapshot, args, now, db, reference) {
       const stalePrices = [...new Set(cautions.filter(w => w.code === 'stale_price').map(w => w.item))]
       for (const m of reagents) { delete m._full; delete m._missing }
       const plan = {profession: profName(prof, args, db, r.data.skillLine), recipe: rname(x), recipeSource: r.source,
+        recipeId: x.id ?? x.spell ?? null, quantity: qty, as_of: iso(r.eventTime),
         ...recipeEffect(db, x.id ?? x.spell), product, reagents,
         reagentsComplete: !incomplete, reagentCostCopper: incomplete ? null : all.total,
+        missingReagentCostCopper: incomplete ? null : missing.total,
         ...(raw.length !== reagents.length || reagents.some(m => m.unitCost?.source === 'craft') ? {rawMaterials: raw} : {}),
         ...(bound ? {onlyAt: bound[zh(args) ? 'zh' : 'en']} : {}),
         canCraftNow: stockKnown && !incomplete ? Math.min(...mats.map(([mid, n]) => Math.floor(stock(mid).total / n))) : null,
@@ -1122,9 +1126,8 @@ function craftPlan(live, snapshot, args, now, db, reference) {
           Object.assign(turnover, {salesPerDay: null, salesBasis: 'vendor_sale'})
         }
       }
-      // Turnover first in each plan, so it survives when a long answer is cut down to fit.
-      plans.push({profession: plan.profession, recipe: plan.recipe, profitPerDayCopper: plan.profitPerDayCopper ?? null,
-        profitPerUnitCopper: plan.profitPerUnitCopper ?? null, ...turnover, ...plan})
+      plans.push({...plan, profitPerDayCopper: plan.profitPerDayCopper ?? null,
+        profitPerUnitCopper: plan.profitPerUnitCopper ?? null, ...turnover})
     }
   }
   const score = p => RANKS[rank](p) ?? -Infinity
@@ -1137,14 +1140,6 @@ function craftPlan(live, snapshot, args, now, db, reference) {
   plans.sort((a, b) => Number(recommends(b)) - Number(recommends(a)) || tier(b) - tier(a) || score(b) - score(a) ||
     secondary(b) - secondary(a))
   const priced = plans.filter(p => p.copper)
-  const shown = plans.slice(0, args.recipe || args.profession ? 25 : 15)
-  // Region sales rates count toward the per-call reference cap only for the plans in the answer, before reagent lines.
-  for (const p of shown) if (p.salesBasis === 'region_reference' || p.regionSoldPerDay != null) regionShown(p, p.product.item, reference)
-  // Reference lines only for the plans in the answer, beside each observed auction price.
-  for (const p of shown) for (const m of p.reagents) {
-    const regionReference = reference?.line(m.item, m.auction)
-    if (regionReference) m.regionReference = regionReference
-  }
   return {character: id, feed, quantity: qty, rankedBy: rank,
     counts: {recipes: plans.length, priced: priced.length,
       profitableBuyingAll: priced.filter(p => !p.warnings.length && p.copper.bestProfitBuyingAll > 0).length,
@@ -1163,8 +1158,21 @@ function craftPlan(live, snapshot, args, now, db, reference) {
         : bank?.meta.as_of ? `Bank last seen at ${bank.meta.as_of}. Retrieve banked reagents before crafting.`
         : bank ? 'The bank capture has no recorded timestamp.' : 'No bank capture is available.',
       ...(mail ? {mail: `have.mail counts mailbox items seen at ${mail.meta.as_of}, included in have.total. Collect them from a mailbox before crafting. COD items are not counted.${mail.uncertain ? ' Open the mailbox again to verify current availability.' : ''}`} : {})},
-    plans: shown, ...(reference?.used ? {regionReference: reference.summary()} : {}),
+    plans,
     ...(plans.length ? {} : {status: 'unknown', reason: Object.keys(sets).length ? 'No recipe matched.' : 'Open each profession window once in game to capture its recipes.'})}
+}
+
+export function craftPageReferences(plans, reference) {
+  const rows = plans.map(plan => ({...plan}))
+  // Count the turnover evidence for the selected records before spending the reference allowance on reagent lines.
+  for (const row of rows) if (row.salesBasis === 'region_reference' || row.regionSoldPerDay != null) {
+    regionShown(row, row.product.item, reference)
+  }
+  for (const row of rows) row.reagents = row.reagents.map(reagent => {
+    const regionReference = reference.line(reagent.item, reagent.auction)
+    return regionReference ? {...reagent, regionReference} : reagent
+  })
+  return {plans: rows, regionReference: reference.summary()}
 }
 
 export function liveQuery(snapshot, live, name, args = {}, now = Date.now() / 1000, questdb = null, reference = null) {

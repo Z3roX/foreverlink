@@ -52,6 +52,34 @@ class LiveTest(unittest.TestCase):
         self.assertFalse(uploader.pause.exists())
         send.assert_called_once()
 
+    def test_persistent_status_forbidden_reports_degraded_sync_and_recovery(self):
+        uploader = live.CloudUploader('https://fixture.example', lambda: 'synthetic', self.dir / 'market', 30,
+                                     socket=Mock(connected=False))
+        def forbidden():
+            return HTTPError('https://fixture.example/live/status', 403, 'fixture', {}, None)
+
+        with patch.object(uploader, 'open', side_effect=[forbidden(), forbidden(), forbidden(),
+                nullcontext(Mock(read=Mock(return_value=b'{"due":true}')))]) as open_request, \
+                patch('live.sys.stderr') as stderr:
+            self.assertFalse(uploader.poll_due(1))
+            self.assertFalse(uploader.status_degraded)
+            self.assertFalse(uploader.poll_due(121))
+            self.assertTrue(uploader.status_degraded)
+            self.assertGreater(uploader.status_poll_at, 241)
+            self.assertFalse(uploader.poll_due(241))
+            self.assertEqual(open_request.call_count, 2)
+            self.assertFalse(uploader.poll_due(uploader.status_poll_at))
+            self.assertTrue(uploader.poll_due(uploader.status_poll_at))
+            self.assertFalse(uploader.status_degraded)
+        output = ''.join(call.args[0] for call in stderr.write.call_args_list)
+        self.assertEqual(output.count('degraded'), 1)
+        self.assertIn('403', output)
+        self.assertIn('restored', output)
+        request = open_request.call_args.args[0]
+        self.assertEqual(request.get_method(), 'GET')
+        self.assertEqual(request.get_header('Authorization'), 'Bearer synthetic')
+        self.assertIsNone(request.get_header('Origin'))
+
     def test_cached_cloud_capture_during_socket_gap_reports_its_age(self):
         node = shutil.which('node')
         if not node:
@@ -67,6 +95,7 @@ class LiveTest(unittest.TestCase):
         def open_request(request, *, timeout):
             if request.full_url.endswith('/live/status'):
                 status_checks.append(clock.return_value)
+                self.assertEqual(request.get_header('User-agent'), 'ForeverLink-live/1.0')
                 response = Mock(read=Mock(return_value=json.dumps({'due': question_waiting}).encode()))
             else:
                 self.assertEqual(request.full_url, 'https://fixture.example/live')

@@ -827,6 +827,8 @@ class CloudUploader(Uploader):
         self.checkpoint_by = 0
         self.status_poll_at = 0
         self.status_supported = True
+        self.status_forbidden = 0
+        self.status_degraded = False
         self.fallback_upload_at = None
         self.live_receipt = 0
         self.history_excluded = 0
@@ -861,25 +863,42 @@ class CloudUploader(Uploader):
             return False
         self.status_poll_at = now + 120
         token = self.get_token()
-        request = urllib.request.Request(self.origin + '/live/status', headers={'Authorization': 'Bearer ' + token})
+        # Cloudflare's Browser Integrity Check blocks urllib's default User-Agent, so name the companion.
+        request = urllib.request.Request(self.origin + '/live/status', headers={
+            'Authorization': 'Bearer ' + token, 'User-Agent': 'ForeverLink-live/1.0', 'Accept': 'application/json'})
         try:
             with self.open(request, timeout=4) as response:
                 status = json.loads(response.read(512))
+            self.status_forbidden = 0
             if not isinstance(status, dict):
                 return False
+            if self.status_degraded:
+                self.status_degraded = False
+                print('ForeverLink Cloud fallback sync restored.', file=sys.stderr, flush=True)
             retry = status.get('retry')
             self.fallback_upload_at = now + retry + 0.25 if type(retry) is int and 0 < retry <= 30 else None
             return status.get('due') is True
         except urllib.error.HTTPError as error:
+            if error.code == 403:
+                self.status_forbidden = min(2, self.status_forbidden + 1)
+                if self.status_forbidden == 2:
+                    self.status_poll_at = now + 600
+                    if not self.status_degraded:
+                        self.status_degraded = True
+                        print('ForeverLink Cloud fallback sync degraded: status checks returned HTTP 403. '
+                              'Background uploads continue, but answers may use an older capture.',
+                              file=sys.stderr, flush=True)
+            else:
+                self.status_forbidden = 0
+            wait = retry_after(error)
+            error.close()
             if error.code in (404, 405):
                 self.status_supported = False
                 return False
-            wait = retry_after(error)
             if wait:
                 self.status_poll_at = max(self.status_poll_at, now + wait)
-            error.close()
         except (OSError, ValueError):
-            pass
+            self.status_forbidden = 0
         return False
 
     def send(self, state, market_body, market_digest):
