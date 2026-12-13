@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from forever_config import Config, account_folders, default_game_dirs, discover, find_game
+from forever_config import Config, account_folders, default_game_dirs, discover, discover_live, find_game
 from launch_agent import launchd_plist, systemd_unit, windows_task
 
 
@@ -73,6 +73,55 @@ class SetupTests(unittest.TestCase):
                 path.touch()
                 os.utime(path, (at, at))
             self.assertEqual(discover(Config(game, game / 'state')).name, 'Oak')
+
+    def test_character_recency_uses_last_persisted_player_until_the_alt_saves(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            game = Path(tmp)
+            account = game / 'WTF/Account/demo'
+            saved = account / 'SavedVariables'
+            saved.mkdir(parents=True)
+            (saved / 'BagBrother.lua').write_text(
+                'BrotherBags = { ["91"] = { ["Ash-Test Realm"] = { level = 41, lastUpdate = 100 }, '
+                '["Oak-Test Realm"] = { level = 10, lastUpdate = 80 } } }')
+            for name, at in [('Ash', 105), ('Oak', 85)]:
+                path = account / '91' / name / 'SavedVariables/ForeverLink.lua'
+                path.parent.mkdir(parents=True)
+                path.write_text('ForeverLinkCharDB = {}')
+                os.utime(path, (at, at))
+            config = Config(game, game / 'state', account='demo')
+            last = saved / 'ForeverLink.lua'
+
+            def persist_player(name, at):
+                body = json.dumps(json.dumps({'name': name, 'realm': 'Test Realm'}))
+                last.write_text(f'ForeverLinkDB = {{ last = {{ player = {{ t = {at}, body = {body} }} }} }}')
+
+            persist_player('Ash', 110)
+            self.assertEqual(discover(config).name, 'Ash')
+            self.assertEqual(discover_live(config, 'Oak', 'TestRealm').name, 'Oak')
+            self.assertIsNone(discover_live(config, 'Oak', 'Other Realm'))
+            self.assertIsNone(discover_live(Config(game, game / 'state', account='demo', name='Ash'),
+                                            'Oak', 'Test Realm'))
+            # Rewriting the file alone does not make the older alt more recent.
+            os.utime(last, (120, 120))
+            self.assertEqual(discover(config).name, 'Ash')
+            persist_player('Oak', 130)
+            player = discover(config)
+            self.assertEqual((player.name, player.realm, player.bucket), ('Oak', 'Test Realm', '91'))
+
+    def test_numbered_folders_need_matching_realm_evidence_to_follow_live(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            game = Path(tmp)
+            account = game / 'WTF/Account/demo'
+            save = account / '91/Ash/SavedVariables/ForeverLink.lua'
+            save.parent.mkdir(parents=True)
+            save.write_text('ForeverLinkCharDB = {}')
+            config = Config(game, game / 'state', account='demo')
+            self.assertIsNone(discover_live(config, 'Ash', 'Test Realm'))
+            other = account / '91/Oak-TestRealm/SavedVariables/ForeverLink.lua'
+            other.parent.mkdir(parents=True)
+            other.write_text('ForeverLinkCharDB = {}')
+            self.assertIsNotNone(discover_live(config, 'Ash', 'Test Realm'))
+            self.assertIsNone(discover_live(config, 'Ash', 'Other Realm'))
 
     def test_bag_key_merges_with_numbered_character_folder_without_last_player(self):
         from live import make_alias

@@ -13,7 +13,7 @@ import sys
 import threading
 import time
 
-from forever_config import DEFAULT_CONFIG, REPO_ROOT, discover, first_player, load_config
+from forever_config import DEFAULT_CONFIG, REPO_ROOT, first_player, load_config
 from feedback import pull_feedback
 import live
 import processes
@@ -278,7 +278,7 @@ def run(args):
                         break
                     player = live.run(config.game, config.origin, config.state_dir / 'live-state.json',
                                       player=player, token=config.write_token, region=config.region,
-                                      select_player=lambda: discover(config),
+                                      config=config,
                                       stop_capture=account_changed if config.cloud else None, **cloud)
                 finally:
                     stop.set()

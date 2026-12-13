@@ -21,11 +21,13 @@ import urllib.error
 import urllib.request
 import unicodedata
 import zlib
+from dataclasses import replace
 from pathlib import Path
 from combat_history import COMBAT_EVENTS, ENCOUNTERS, CombatHistory
 
 from character_context import character_matches, number, split_character_key
-from forever_config import DEFAULT_CONFIG, REGIONS, bag_keys, discover, load_config, player_body, saved_body, saved_records
+from forever_config import (DEFAULT_CONFIG, REGIONS, bag_keys, discover, discover_live, identity, load_config,
+                            player_body, saved_body, saved_records)
 import processes
 from live_schema import DROP, SECTIONS, THREAT, project, project_market, project_upload
 from state_files import NoRedirect, read_json, write_json
@@ -37,7 +39,7 @@ EVENT_KINDS = {'loot', 'encounter', 'bosskill', 'moneyLoot', 'death'}
 SCAN_SECTIONS = {'faction': 'ahScan', 'neutral': 'ahScanNeutral'}
 MAX_EVENTS = 300
 MAX_LINE = 1 << 20
-CHECKPOINT_VERSION = 2  # Bump when a change makes old parser state unsafe to resume.
+CHECKPOINT_VERSION = 3  # Bump when a change makes old parser state unsafe to resume.
 HELPER_RELEASE = Path(__file__).resolve().parents[1] / 'data' / 'helper-release.json'
 COMPANION_VERSION = json.loads(HELPER_RELEASE.read_text(encoding='utf-8'))['version']
 FARM_DAYS = 14
@@ -84,12 +86,14 @@ class Tail:
         self.gaps = 0
         self.anchor = b''
         self.started = False
+        self.has_more = False
 
     def read(self):
         try:
             with self.path.open('rb') as f:
                 return self._read(f)
         except FileNotFoundError:
+            self.has_more = False
             if self.ident is not None:
                 self.offset, self.ident = None, None
                 self.resets += 1
@@ -130,7 +134,9 @@ class Tail:
             self.started = True
             self.ident, self.nul_at, self.nul_polls = (st.st_ino, st.st_dev), None, 0
         f.seek(self.offset)
-        data = f.read(min(max(st.st_size - self.offset, 0), 8 << 20))
+        remaining = max(st.st_size - self.offset, 0)
+        data = f.read(min(remaining, 8 << 20))
+        self.has_more = remaining > len(data)
         nul = data.find(b'\0')
         readable = data if nul < 0 else data[:nul]
         cut = readable.rfind(b'\n') + 1
@@ -167,6 +173,7 @@ class State:
         self.current = None               # character id of the newest session
         self.active_at = float("-inf")
         self.active_session = None
+        self.live_identity = None
         self.farm_owner = farm_owner
         self.region_override = None
         self.farm_events = {}
@@ -353,6 +360,7 @@ class State:
         self.players.clear()
         self.combat.reset()
         self.current = self.active_session = None
+        self.live_identity = None
         self.active_at = float('-inf')
         self.farm_location = None
 
@@ -465,22 +473,30 @@ class State:
         if not isinstance(body, dict):
             return
         at = rec['eventTime']
-        if kind == 'player' and body.get('name'):
-            cid = self.alias_fn(body['name'], body.get('realm') or '')
+        if kind == 'player' and isinstance(body.get('name'), str) and body['name']:
+            name, realm = body['name'], body.get('realm') or ''
+            if not isinstance(realm, str):
+                return
+            cid = self.alias_fn(name, realm)
+            live = rec['source'] == 'general.log'
+            newest = (at >= self.active_at or live and self.active_session is None) and (
+                live or self.active_session is None)
+            if newest and live:
+                self.active_session = session
+                self.live_identity = (name, realm)
             self.session_char[session] = cid
             if len(self.session_char) > 128:
                 del self.session_char[next(iter(self.session_char))]
             if self.farm_owner and cid != self.farm_owner:
                 self.pending.pop(session, None)
-                if rec['source'] != 'savedvariables' and at >= self.active_at:
+                if newest and live:
                     self.active_at, self.current = at, None
                     self.combat.mark(at)
                     self.players.append((at, None, None))
                     del self.players[:-MAX_EVENTS]
+                    self.changed = True
                 return
-            if at >= self.active_at and (rec['source'] != 'savedvariables' or self.active_session is None):
-                if rec['source'] != 'savedvariables':
-                    self.active_session = session
+            if newest:
                 self.active_at, self.current = at, cid
             self.data['region'] = self.region_override or REGIONS.get(body.get('region')) or self.data['region']
             body = {k: v for k, v in body.items() if k not in ('name', 'realm', 'guid')}
@@ -1111,19 +1127,29 @@ def restore_checkpoint(path, scope, logs, alias, options):
 
 
 def run(game, origin, state_file, interval=0.5, once=False, *, player=None, token=None, region=None,
-        cloud_interval=None, select_player=None, config_path=None, stop_capture=None):
+        cloud_interval=None, config=None, config_path=None, stop_capture=None):
     from forever_config import Config
+    from snapshot import read_saved
     from sync import UPLOAD_ERRORS, http_detail, upload_token
 
     player = player or discover(Config(game, state_file.parent, origin=origin))
-    alias, saved = make_alias(game, player)
+    if config and not once:
+        saved = player.saved
+        config = replace(config, account=config.account or saved.parent.name)
+
+        def alias(name, realm):
+            return player.id if player.matches(name, realm) else ''
+    else:
+        config = None
+        alias, saved = make_alias(game, player)
     try:
         saved_state = read_json(state_file)
     except (OSError, ValueError):
         print('could not read prior live state', file=sys.stderr)
         saved_state = None
     logs = game / 'Logs'
-    scope = [str(logs.resolve()), str(saved.resolve()), player.id, origin, region, player.region]
+    scope = [str(logs.resolve()), str(saved.resolve()), player.id, origin, region, player.region,
+             player.realm if config else None]
     checkpoint_path = state_file.with_name(state_file.name + '.checkpoint.gz')
     options = {'history_path': state_file.with_name('ah-history.json.gz'), 'farm_owner': player.id,
                'saved_state': saved_state, 'reliable_history': cloud_interval is not None}
@@ -1169,27 +1195,45 @@ def run(game, origin, state_file, interval=0.5, once=False, *, player=None, toke
     next_beat = 0.0
     saved_file = saved / 'ForeverLink.lua'
     selected_mtime = None
+    saved_player_at = 0
+    checked_identity = None
     try:
         while True:
             if stop_capture and stop_capture():
                 return None
-            if select_player:
-                try:
-                    modified = saved_file.stat().st_mtime_ns
-                    if modified != selected_mtime:
-                        selected = select_player()
-                        if selected.id != player.id:
-                            return selected
-                        selected_mtime = modified
-                except (OSError, ValueError):
-                    pass  # A save can briefly disappear while the game replaces it.
             resets = general.resets
             lines = general.read()
             if general.resets != resets:
                 state.reset_sessions()
+                checked_identity = None
             if general.gaps:
                 state.data['sources'].setdefault('general.log', {})['gaps'] = general.gaps
             feed(state.feed_general, lines)
+            if config:
+                # Choose after reaching the end of the backlog, or replay could bounce between old logins.
+                if general.has_more:
+                    if not lines:
+                        time.sleep(interval)
+                    continue
+                try:
+                    modified = saved_file.stat().st_mtime_ns if saved_file.is_file() else None
+                    save_changed = modified != selected_mtime
+                    if save_changed:
+                        saved_player_at = identity(saved, read_saved)[1] if modified is not None else 0
+                    selected = None
+                    # Compare two player records. BagBrother and folder mtimes only rank the disk fallback.
+                    if state.active_session is not None and state.active_at >= saved_player_at:
+                        claim = (state.active_session, state.live_identity, modified)
+                        if state.current is None and state.live_identity and claim != checked_identity:
+                            selected = discover_live(config, *state.live_identity)
+                            checked_identity = claim
+                    elif save_changed and modified is not None:
+                        selected = discover(config)
+                    if selected and (selected.id, selected.realm) != (player.id, player.realm):
+                        return selected
+                    selected_mtime = modified
+                except (OSError, ValueError):
+                    pass  # A save can briefly disappear while the game replaces it.
             # Heartbeat: lets the server tell "game closed" from "companion offline". Check again as soon as
             # addon records arrive while the game is not known to be running: Cloud uploads wait for it.
             heartbeat = time.time() >= next_beat or bool(lines) and state.data.get('heartbeat', {}).get('gameRunning') is not True
@@ -1342,7 +1386,12 @@ def main():
 
     try:
         cloud = {'cloud_interval': config.cloud_live_interval, 'config_path': config.config_path} if config.cloud else {}
-        run(config.game, config.origin, path, once=args.once, player=discover(config), token=config.write_token, region=config.region, **cloud)
+        player = discover(config)
+        while player is not None:
+            player = run(config.game, config.origin, path, once=args.once, player=player, token=config.write_token,
+                         region=config.region, config=config, **cloud)
+            if args.once:
+                break
     except (*UPLOAD_ERRORS, OSError, ValueError, subprocess.SubprocessError) as error:
         print(f'Live capture failed ({upload_status(error)})', file=sys.stderr)
         return 1

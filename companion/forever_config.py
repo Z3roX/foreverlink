@@ -281,13 +281,42 @@ def first_player(config):
 
 
 def discover(config, *, foreverlink_only=False):
+    candidates = sorted(_character_candidates(config, foreverlink_only=foreverlink_only),
+                        key=lambda row: row[:2], reverse=True)
+    if not candidates:
+        raise NoCharacterSave('No matching character save. Log in with ForeverLink enabled, then run /reload.')
+    if len(candidates) > 1 and candidates[0][:2] == candidates[1][:2]:
+        raise ValueError('Character recency is ambiguous. Set account, character.name and character.realm in forever.config.json.')
+    return candidates[0][2]
+
+
+def discover_live(config, name, realm):
+    """Resolve a log identity against disk evidence for the selected account."""
+    if not config.account or not realm:
+        return None
+    name = unicodedata.normalize('NFC', name)
+    players = [p for _, _, p in _character_candidates(config)]
+    matches = [player for player in players if player.name == name]
+    for player in matches:
+        if player.matches(name, realm):
+            return player
+    if len(matches) == 1:
+        player, = matches
+        # Forever can use a numbered group and a bare name for a character folder.
+        if player.realm == player.bucket and player.bucket.isdecimal():
+            realms = {realm_key(p.realm) for p in players if p.bucket == player.bucket and p.realm != p.bucket}
+            if realms == {realm_key(realm)}:
+                return replace(player, realm=realm)
+    return None
+
+
+def _character_candidates(config, *, foreverlink_only=False):
     from snapshot import read_saved
 
     if config.account_pending:
         raise ValueError('Approve the WoW account and character in the ForeverLink Pairing guide.')
     if (config.origin or config.cloud) and not config.account:
         raise ValueError('Rerun setup to choose a WoW account before uploading.')
-    candidates = []
     region_hint = config.region or client_region(config.game)
     for account in account_folders(config.game, config.account):
         saved = account / 'SavedVariables'
@@ -363,10 +392,4 @@ def discover(config, *, foreverlink_only=False):
                 if pair != saved_player and pair not in character_saves:
                     continue
                 player = replace(player, latest_save=latest_save)
-            candidates.append((at, fallback, player))
-    if not candidates:
-        raise NoCharacterSave('No matching character save. Log in with ForeverLink enabled, then run /reload.')
-    candidates.sort(key=lambda row: row[:2], reverse=True)
-    if len(candidates) > 1 and candidates[0][:2] == candidates[1][:2]:
-        raise ValueError('Character recency is ambiguous. Set account, character.name and character.realm in forever.config.json.')
-    return candidates[0][2]
+            yield at, fallback, player

@@ -1181,21 +1181,141 @@ class LiveTest(unittest.TestCase):
         save('Firstsynth', now - 600)
         first = discover(config)
         save('Secondsynth', now - 60)
-        (self.dir / 'Logs/General.log').write_text(as_general_log(
-            records('a', 'Firstsynth', now - 600) + records('b', 'Secondsynth', now - 60) +
-            [f'FLK1 PROBE b-{now} sink=clog-nopad t={now}']), encoding='utf-8')
+        general = self.dir / 'Logs/General.log'
         path = self.dir / 'state/live-state.json'
         path.parent.mkdir()
         with patch.object(live, 'game_running', return_value=True):
             polls = iter(range(3))
-            second = live.run(self.dir, None, path, interval=0, player=first, select_player=lambda: discover(config),
+            second = live.run(self.dir, None, path, interval=0, player=first, config=config,
                               stop_capture=lambda: next(polls, None) is None)
             self.assertEqual((second.name, second.realm), ('Secondsynth', realm))
-            state = live.run(self.dir, None, path, once=True, player=second, select_player=lambda: discover(config))
+            general.write_text(as_general_log(
+                records('a', 'Firstsynth', now - 600) + records('b', 'Secondsynth', now - 60) +
+                [f'FLK1 PROBE b-{now} sink=clog-nopad t={now}']), encoding='utf-8')
+            state = live.run(self.dir, None, path, once=True, player=second)
         self.assertEqual(state.current, second.id)
         self.assertEqual(list(state.data['characters']), [second.id])
         self.assertIn('stats', state.data['characters'][second.id]['sections'])
         self.assertEqual(state.data['probe']['token'], f'b-{now}')
+
+    def test_capture_switches_on_live_player_after_log_recreation_without_a_save(self):
+        from dataclasses import replace
+        from forever_config import Config, discover
+
+        account = self.dir / 'WTF/Account'
+        saved = account / 'SYNTHETIC/SavedVariables'
+        saved.mkdir(parents=True)
+        (saved / 'BagBrother.lua').write_text(
+            'BrotherBags = { ["91"] = { ["Mainsynth-Test Realm"] = { level = 41, class = "DRUID" } } }')
+        now = int(time.time())
+        body = json.dumps(json.dumps({'name': 'Mainsynth', 'realm': 'Test Realm'}))
+        saved_file = saved / 'ForeverLink.lua'
+        saved_file.write_text(f'ForeverLinkDB = {{ last = {{ player = {{ t = {now - 20}, body = {body} }} }} }}')
+        for folder in ('SYNTHETIC', 'UNAPPROVED'):
+            name = 'Altsynth' if folder == 'SYNTHETIC' else 'Othersynth'
+            path = account / folder / '91' / name / 'SavedVariables/ForeverLink.lua'
+            path.parent.mkdir(parents=True)
+            path.write_text('ForeverLinkCharDB = {}')
+            os.utime(path, (now - 200, now - 200))
+
+        config = Config(self.dir, self.dir, account='SYNTHETIC')
+        main = discover(config)
+        alt = discover(replace(config, name='Altsynth'))
+        self.assertEqual(main.name, 'Mainsynth')
+        self.assertEqual((alt.realm, alt.bucket), ('91', '91'))
+        logs = self.dir / 'Logs'
+        logs.mkdir()
+        general = logs / 'General.log'
+        general.write_text(as_general_log([
+            f'FLK1 main 1 player 1/1 {now - 19} {{"name":"Mainsynth","realm":"Test Realm"}}',
+        ]))
+        state_path = self.dir / 'live-state.json'
+        checkpoint = state_path.with_name('live-state.json.checkpoint.gz')
+        revision = saved_file.stat().st_mtime_ns
+        alt_at = now - 10
+        probe = f'alt-{now}'
+
+        def rotate():
+            self.assertEqual(json.loads(state_path.read_text())['currentCharacter'], main.id)
+            general.rename(logs / 'previous.log')
+            general.write_text(as_general_log([
+                f'FLK1 alt 1 combatIdentity 1/1 {alt_at} {{"player":"Player-1-50","pet":"Pet-1-51"}}',
+                f'FLK1 alt 2 hello 1/2 {alt_at} {{"version":',
+                f'FLK1 alt 2 hello 2/2 {alt_at} "0.4.20"}}',
+                f'FLK1 alt 3 player 1/1 {alt_at} {{"name":"Altsynth","realm":"Test Realm","class":"HUNTER","level":10}}',
+                f'FLK1 alt 4 pet 1/1 {alt_at} {{"active":true}}',
+                f'FLK1 alt 5 pos 1/1 {alt_at} {{"mapID":1,"x":10,"y":20}}',
+                f'FLK1 PROBE {probe} sink=clog-padded t={now}',
+            ]))
+
+        def follow(player, after_first_poll):
+            polls = iter((None, after_first_poll))
+
+            def stop_capture():
+                action = next(polls, False)
+                if action:
+                    action()
+                return action is False
+
+            with patch.object(live, 'game_running', return_value=True):
+                return live.run(self.dir, None, state_path, interval=0, player=player, config=config,
+                                stop_capture=stop_capture)
+
+        selected = follow(main, rotate)
+        self.assertIsNotNone(selected, 'the live player record should switch the account to the alt')
+        self.assertEqual((selected.id, selected.realm), (alt.id, 'Test Realm'))
+        self.assertEqual(saved_file.stat().st_mtime_ns, revision)
+        self.assertEqual(discover(config), main)
+
+        def check_capture_and_append_other_account():
+            capture = json.loads(state_path.read_text())
+            self.assertEqual(capture['currentCharacter'], alt.id)
+            self.assertEqual(list(capture['characters']), [alt.id])
+            character = capture['characters'][alt.id]
+            self.assertEqual(character['client']['data']['version'], '0.4.20')
+            self.assertEqual(character['sections']['pet']['source'], 'general.log')
+            self.assertEqual(character['sections']['pos']['data']['x'], 10)
+            self.assertEqual(live.read_json(checkpoint, compressed=True)['state']['combat']['identity'],
+                             [['Player-1-50', 'Pet-1-51', None]])
+            with general.open('a') as stream:
+                stream.write(as_general_log([
+                    f'FLK1 other 1 player 1/1 {now} {{"name":"Othersynth","realm":"Test Realm"}}',
+                    f'FLK1 other 2 combatIdentity 1/1 {now} {{"player":"Player-1-99"}}',
+                    f'FLK1 other 3 pos 1/1 {now} {{"x":99}}',
+                ]))
+
+        self.assertIsNone(follow(selected, check_capture_and_append_other_account))
+        capture = json.loads(state_path.read_text())
+        self.assertIsNone(capture['currentCharacter'])
+        self.assertEqual(list(capture['characters']), [alt.id])
+        self.assertEqual(live.read_json(checkpoint, compressed=True)['state']['combat']['identity'],
+                         [['Player-1-50', 'Pet-1-51', None], [None, None, None]])
+
+    def test_capture_uses_the_latest_login_across_log_read_batches(self):
+        from forever_config import Config, discover
+
+        saved = self.dir / 'WTF/Account/SYNTHETIC/SavedVariables'
+        saved.mkdir(parents=True)
+        (saved / 'BagBrother.lua').write_text(
+            'BrotherBags = { Realm = { Oldsynth = { level = 41, lastUpdate = 10 }, '
+            'Newsynth = { level = 10, lastUpdate = 20 } } }')
+        config = Config(self.dir, self.dir, account='SYNTHETIC')
+        player = discover(config)
+        self.assertEqual(player.name, 'Newsynth')
+        general = self.dir / 'Logs/General.log'
+        general.parent.mkdir()
+        now = int(time.time())
+        with general.open('w') as stream:
+            stream.write(as_general_log([f'FLK1 old 1 player 1/1 {now - 10} {{"name":"Oldsynth","realm":"Realm"}}']))
+            for _ in range(128):
+                stream.write(' ' * 65536 + '\n')  # A log larger than one Tail read.
+            stream.write(as_general_log([f'FLK1 new 1 player 1/1 {now} {{"name":"Newsynth","realm":"Realm"}}']))
+        state_path = self.dir / 'live-state.json'
+        polls = iter(range(3))
+        with patch.object(live, 'game_running', return_value=True):
+            self.assertIsNone(live.run(self.dir, None, state_path, interval=0, player=player, config=config,
+                                       stop_capture=lambda: next(polls, None) is None))
+        self.assertEqual(json.loads(state_path.read_text())['currentCharacter'], player.id)
 
     def test_skill_console_line(self):
         st = self.state_from(as_general_log(addon_lines()) + time.strftime('%-m/%-d %H:%M:%S.000') +
