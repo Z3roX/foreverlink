@@ -1,14 +1,14 @@
-// One small video player for the hero clip, the home voice demo and the guide's last step.
+// One small video player for the hero film, the home voice demo and the guide's last step.
 // With JavaScript: the poster, one centre button, a thin progress bar and two corner buttons.
 export const playerCopy = {
   en: {
-    hero: 'Asking ChatGPT Voice about my character while playing WoW Forever',
+    hero: 'ForeverLink film: ChatGPT reads a WoW Forever character',
     voice: 'Asking ChatGPT Voice while playing WoW Forever: will I get my epic mount today?',
     play: 'Play video', pause: 'Pause video', replay: 'Replay video', seek: 'Video progress',
     on: 'Turn sound on', off: 'Turn sound off', full: 'Full screen', exit: 'Exit full screen',
   },
   zh: {
-    hero: '边玩《魔兽世界：无限》边用 ChatGPT 语音问自己的角色',
+    hero: 'ForeverLink 宣传片：ChatGPT 读取《魔兽世界：无限》角色',
     voice: '玩《魔兽世界：无限》时用 ChatGPT 语音问：今天能拿到千金马吗？',
     play: '播放视频', pause: '暂停视频', replay: '重新播放', seek: '播放进度',
     on: '打开声音', off: '关闭声音', full: '全屏', exit: '退出全屏',
@@ -34,12 +34,15 @@ const icons = {
 export function player(lang, {hero = false, label, cls = ''} = {}) {
   const c = playerCopy[lang]
   const name = label ?? (hero ? c.hero : c.voice)
-  const poster = `/media/hero-voice-${lang}.webp`
-  const src = `/media/hero-voice-${lang}.mp4`
+  // The hero plays the 16:9 introduction film; the voice demo is the 3:4 short.
+  const file = hero ? `film-${lang}` : `hero-voice-${lang}`
+  const poster = `/media/${file}.webp`
+  const src = `/media/${file}.mp4`
+  const size = hero ? 'width="1600" height="900"' : 'width="720" height="960"'
   const tag = hero ? 'figure' : 'div'
   const video = hero
-    ? `<video autoplay muted loop playsinline preload="metadata" poster="${poster}" width="720" height="960" aria-label="${name}"><source src="${src}" type="video/mp4"></video>`
-    : `<video controls playsinline preload="none" poster="${poster}" src="${src}" width="720" height="960" aria-label="${name}"></video>`
+    ? `<video autoplay muted loop playsinline preload="metadata" poster="${poster}" ${size} aria-label="${name}"><source src="${src}" type="video/mp4"></video>`
+    : `<video controls playsinline preload="none" poster="${poster}" src="${src}" ${size} aria-label="${name}"></video>`
   return `<${tag} class="player${cls ? ' ' + cls : ''}" data-mode="${hero ? 'hero' : 'watch'}" data-state="${hero ? 'playing' : 'poster'}"${hero ? ' data-muted' : ''} tabindex="0"${hero ? '' : ' role="group"'} aria-label="${name}"
     data-play="${c.play}" data-pause="${c.pause}" data-replay="${c.replay}" data-on="${c.on}" data-off="${c.off}" data-full="${c.full}" data-exit="${c.exit}">
     <div class="player-screen" style="background-image: url(${poster})">

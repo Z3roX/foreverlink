@@ -540,7 +540,7 @@ ${hosting(t, lang)}
   <p class="note">${feedback[lang]}</p>
 </div></section>
 </main>`
-  return page(t, body, {path: t.path, preloadImage: `/media/hero-voice-${lang}.webp`})
+  return page(t, body, {path: t.path, preloadImage: `/media/film-${lang}.webp`})
 }
 
 function guide(t, otherPath, os) {

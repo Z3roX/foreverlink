@@ -180,21 +180,24 @@ for (const [home, guidePath, count, gameTitle, headings] of [
   assert.match(intro, lang === 'en' ? /Type or talk while you play/ : /打字或说话/)
   const sample = lang === 'en' ? 'What should I sell today?' : '今天拍卖行挂什么最赚？'
   assert.doesNotMatch(hero, /<img\b|voice-chat-|class="excerpt"|class="(?:encounter|transcript|watch)"/)
-  // The voice promo plays muted and looped beside the promise; its poster is preloaded, not the video.
+  // The introduction film plays muted and looped beside the promise; its poster is preloaded, not the video.
+  // The voice short appears once, in #voice, never in the hero.
   const clip = hero.match(/<video [^>]+>/)[0]
-  for (const attr of ['autoplay', 'muted', 'loop', 'playsinline', 'preload="metadata"', 'width="720"', 'height="960"',
-    `poster="/media/hero-voice-${lang}.webp"`, 'aria-label="']) assert.ok(clip.includes(attr), attr)
-  assert.ok(hero.includes(`<source src="/media/hero-voice-${lang}.mp4" type="video/mp4">`), lang)
-  assert.ok(home.includes(`<link rel="preload" href="/media/hero-voice-${lang}.webp" as="image" type="image/webp" fetchpriority="high">`), lang)
+  for (const attr of ['autoplay', 'muted', 'loop', 'playsinline', 'preload="metadata"', 'width="1600"', 'height="900"',
+    `poster="/media/film-${lang}.webp"`, 'aria-label="']) assert.ok(clip.includes(attr), attr)
+  assert.ok(hero.includes(`<source src="/media/film-${lang}.mp4" type="video/mp4">`), lang)
+  assert.doesNotMatch(hero, /hero-voice-/)
+  assert.equal(home.match(/src="\/media\/hero-voice-(?:en|zh)\.mp4"/g)?.length, 1, 'voice short once on the home page')
+  assert.ok(home.includes(`<link rel="preload" href="/media/film-${lang}.webp" as="image" type="image/webp" fetchpriority="high">`), lang)
   assert.doesNotMatch(home, /rel="preload"[^>]+\.mp4/)
   assert.match(hero, /<figure class="player hero-video" data-mode="hero" data-state="playing" data-muted tabindex="0" aria-label="[^"]+"/)
   for (const control of ['player-big', 'player-mute', 'player-full']) {
     assert.match(hero, new RegExp(`<button type="button" class="${control}" aria-label="[^"]+">`), control)
   }
-  for (const file of [`hero-voice-${lang}.mp4`, `hero-voice-${lang}.webp`]) {
+  for (const file of [`hero-voice-${lang}.mp4`, `hero-voice-${lang}.webp`, `film-${lang}.mp4`, `film-${lang}.webp`]) {
     assert.ok(existsSync(new URL(`../site/public/media/${file}`, import.meta.url)), file)
+    if (file.endsWith('.mp4')) assert.ok(statSync(new URL(`../site/public/media/${file}`, import.meta.url)).size < 12 * 1024 * 1024, `${file} under 12 MB`)
   }
-  assert.ok(statSync(new URL(`../site/public/media/hero-voice-${lang}.mp4`, import.meta.url)).size < 12 * 1024 * 1024, 'hero clip under 12 MB')
   const addonEntry = hero.match(/<a class="addon-link" href="([^"]+)">.*?<\/svg>(.*?)<\/a>/s)
   assert.deepEqual(addonEntry?.slice(1), [guidePath + '#addon', lang === 'en' ? 'Download the addon' : '下载插件'], lang)
   assert.ok(home.includes(`<a class="hide" href="${guidePath}#addon">${lang === 'en' ? 'Get the addon' : '下载插件'}</a>`), lang)
@@ -351,7 +354,7 @@ async function checkSetupInChrome() {
         if (/^\/guide\/(download|mac1|chatgpt)-(en|zh)\.webp$/.test(url.pathname)) {
           return route.fulfill({contentType: 'image/webp', body: await readFile(new URL('../site/public' + url.pathname, import.meta.url))})
         }
-        if (/^\/media\/hero-voice-(en|zh)\.(mp4|webp)$/.test(url.pathname)) {
+        if (/^\/media\/(hero-voice|film)-(en|zh)\.(mp4|webp)$/.test(url.pathname)) {
           const files = {fetch: async request => new Response(await readFile(new URL('../site/public' + new URL(request.url).pathname, import.meta.url)))}
           const response = await handle(new Request(url, {headers: route.request().headers()}), {files})
           return route.fulfill({status: response.status, headers: Object.fromEntries(response.headers), body: Buffer.from(await response.arrayBuffer())})
@@ -423,10 +426,10 @@ async function checkSetupInChrome() {
           .evaluateAll(nodes => nodes.map(node => parseFloat(getComputedStyle(node).fontSize)))
         assert.equal(sizes.length, 2)
         assert.ok(sizes[0] >= 16 && sizes[1] >= 12, 'Question and connection chip')
-        // The hero clip holds a 3:4 box from first paint. Reduced motion (or no JavaScript) keeps the controls honest.
+        // The hero film holds a 16:9 box from first paint. Reduced motion (or no JavaScript) keeps the controls honest.
         const clip = homepage.locator('.hero-video')
         const box = await clip.boundingBox()
-        assert.ok(Math.abs(box.width * 4 / 3 - box.height) < 2 && box.width >= (width === 375 ? 280 : 380), `hero clip ${path} ${width}`)
+        assert.ok(Math.abs(box.width * 9 / 16 - box.height) < 2 && box.width >= (width === 375 ? 280 : 380), `hero clip ${path} ${width}`)
         assert.ok(box.x >= 0 && box.x + box.width <= width, path)
         assert.ok(await clip.locator('video').evaluate(video => video.muted && video.loop && video.playsInline), path)
         if (javaScriptEnabled) {
@@ -1315,7 +1318,7 @@ eval "$(cat)"
     }
   }
   for (const html of [en, zh]) {
-    assert.ok(html.includes('<link rel="preload" href="/media/hero-voice-'), 'hero poster preload')
+    assert.ok(html.includes('<link rel="preload" href="/media/film-'), 'hero poster preload')
     assert.match(html, /<\/ol>\s*<p class="wrap definition">ForeverLink /, 'definition right after the journey')
   }
 

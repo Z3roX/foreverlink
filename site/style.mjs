@@ -82,7 +82,7 @@ h1, h2, h3, summary { word-break: keep-all; text-wrap: balance; }
 .hero { position: relative; isolation: isolate; padding: 0; background: url("/hero.jpg") center 40% / cover no-repeat, #0d191d; }
 .hero::before { content: ""; position: absolute; inset: 0; z-index: -1;
   background: linear-gradient(90deg, #070d12a6, transparent 70%), linear-gradient(0deg, var(--bg), transparent 45%); }
-.hero .wrap { display: grid; grid-template-columns: 1.15fr 1fr; gap: 4%; align-items: center; min-height: clamp(32rem, 41vw, 41rem); padding-block: 64px 90px; }
+.hero .wrap { display: grid; grid-template-columns: 1fr 1.15fr; gap: 4%; align-items: center; min-height: clamp(32rem, 41vw, 41rem); padding-block: 64px 90px; }
 .promise { text-shadow: 0 2px 10px #000; }
 h1 { margin: 0; font: 700 clamp(2rem, 4.2vw, 3.75rem)/1.08 var(--display); letter-spacing: -.035em; }
 .hero h1 { font-size: clamp(1.8rem, 3.7vw, 3.55rem); color: #fff4d9; }
@@ -182,7 +182,7 @@ h1 { margin: 0; font: 700 clamp(2rem, 4.2vw, 3.75rem)/1.08 var(--display); lette
 .player:fullscreen { padding: 0; border-radius: 0; background: #000; box-shadow: none; }
 .player:fullscreen .player-screen { border-radius: 0; background-color: #000; background-size: contain; }
 .player:fullscreen video { object-fit: contain; outline: 0; background: #000; }
-.hero-video { justify-self: end; width: min(100%, 27rem); }
+.hero-video { justify-self: end; width: 100%; aspect-ratio: 16 / 9; }
 
 /* Quest strip */
 .journey { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(16px, 2vw, 32px); position: relative; margin-top: -40px; }
@@ -414,7 +414,7 @@ footer p { color: var(--mute); font-size: .8125rem; }
   .scene { width: 52%; }
 }
 @media (max-width: 900px) {
-  .hero .wrap { min-height: 460px; grid-template-columns: 1fr 1fr; }
+  .hero .wrap { min-height: 0; grid-template-columns: minmax(0, 1fr); gap: 32px; }
   .block { grid-template-columns: minmax(0, 1fr); gap: 20px; padding: 28px 0; }
   .voice { max-width: 30rem; padding: 0; }
   .voice .player { grid-area: auto; max-width: 23rem; justify-self: center; }
@@ -437,7 +437,7 @@ footer p { color: var(--mute); font-size: .8125rem; }
   .sub { margin-top: 12px; font-size: 1rem; }
   .hero-actions { margin-top: 18px; justify-items: center; }
   .hero-actions .download-primary { width: 100%; }
-  .hero-video { justify-self: center; width: min(100%, 21rem); }
+  .hero-video { justify-self: center; }
   .journey { margin-top: 0; max-width: 26rem; }
   .objective { justify-content: center; }
   .guide-map { font-size: 1rem; gap: 8px; }
