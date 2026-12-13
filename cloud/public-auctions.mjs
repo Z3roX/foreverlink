@@ -5,20 +5,40 @@ import {
   fetchAuctionData, hasAuctionCredentials, packAuctionRows, parseAuctionIndex,
   summarizeAuctions, validAuctionItem,
 } from '../server/public-auctions.mjs'
+import {WuxianAuctionCache} from '../server/wuxian-auctions.mjs'
 
 const indexInterval = AUCTION_DAY
 const historyHours = 24
 const indexKey = region => 'market-index:' + region
 const emptyRun = () => ({attempted: 0, refreshed: 0, unchanged: 0, failed: 0, unmapped: 0,
   oldestAgeMinutes: null, newestAgeMinutes: null})
-export const publicAuctionsEnabled = env => env.CLOUD_ENABLED === '1' && Boolean(env.PUBLIC_AUCTIONS) && hasAuctionCredentials(env)
+export const cnAuctionsEnabled = env => env.CLOUD_ENABLED === '1' && Boolean(env.PUBLIC_AUCTIONS)
+export const publicAuctionsEnabled = env => cnAuctionsEnabled(env) && hasAuctionCredentials(env)
 export const auctionCoordinator = env => env.PUBLIC_AUCTIONS.get(env.PUBLIC_AUCTIONS.idFromName('demand'))
+export const cnAuctionCoordinator = env => env.PUBLIC_AUCTIONS.get(env.PUBLIC_AUCTIONS.idFromName('wuxian-auctions'))
 
 // One coordinator holds only shared demand and discovery state. Each region/house has an independent
 // object so reading or refreshing one large house does not read another's history.
 export class PublicAuctionMarket extends DurableObject {
   #client
   #cron
+  #cn
+
+  #wuxian() { return this.#cn ??= new WuxianAuctionCache(this.ctx.storage.kv) }
+
+  cnMarket(key, items, scan) {
+    return cnAuctionsEnabled(this.env) ? this.#wuxian().market(key, items, scan) : null
+  }
+
+  cnCachedMarket(key, items, selected = false) {
+    if (!cnAuctionsEnabled(this.env)) return null
+    const provider = this.#wuxian()
+    return selected ? provider.selectMarket(key, items) : provider.cachedMarket(key, items)
+  }
+
+  runCnCron(now = Date.now()) {
+    return cnAuctionsEnabled(this.env) ? this.#wuxian().runCron(now) : null
+  }
 
   #house(region, id) {
     const binding = this.env.PUBLIC_AUCTIONS

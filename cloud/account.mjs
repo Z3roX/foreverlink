@@ -7,8 +7,9 @@ import {background, clientFamily, startMetric} from '../server/usage-metrics.mjs
 import {reserveFeedback} from '../server/usage-store.mjs'
 import {usageWriter} from './usage.mjs'
 import {needsLivePull} from './live-pull.mjs'
-import {auctionCoordinator, publicAuctionsEnabled} from './public-auctions.mjs'
+import {auctionCoordinator, cnAuctionCoordinator, cnAuctionsEnabled, publicAuctionsEnabled} from './public-auctions.mjs'
 import {auctionSlot, detectAuctionHouse} from '../server/public-auctions.mjs'
+import {CN_MATCH_ITEMS} from '../server/wuxian-auctions.mjs'
 import {accessLifetime, armoryTTL, boundedBody, browserTTL, byteLimit, codeTTL, day, decodeUpload, digest, exemptAccounts, InputError, json, empty, fail, idleTTL, idleLiveInterval, liveInterval, noStore, onboardingTTL, pairLimit, pairTTL,
   pairUses, pairWindow, protocolLimit, random, rateLimited, refreshRetryTTL, refreshTTL, registry, signingKeys, questionLimit, uploadLimit, reviewOnly, scope, socketLiveLimit, uploads} from './protocol.mjs'
 
@@ -124,20 +125,58 @@ export class CloudAccount extends DurableObject {
   #live() {
     return this.#state ??= new LiveState(this.ctx, {
       hosted: true, discardIdentifiers, referencePrices: region => registry(this.env).referencePrices(region),
-      ...(publicAuctionsEnabled(this.env) ? {publicMarket: request => this.#publicMarket(request)} : {}),
+      ...(cnAuctionsEnabled(this.env) ? {publicMarket: request => this.#publicMarket(request)} : {}),
     })
   }
 
   async #publicMarket(request) {
-    const pending = this.#readPublicMarket(request).catch(() => [])
+    const cn = request.region === 'cn'
+    const pending = (cn ? this.#readCnPublicMarket(request) : this.#readPublicMarket(request)).catch(() => [])
     this.ctx.waitUntil(pending)
+    const cached = cn ? this.#cachedCnPublicMarket(request).catch(() => []) : []
     let timer
     try {
-      return await Promise.race([pending, new Promise(resolve => { timer = setTimeout(() => resolve([]), 750) })])
+      return await Promise.race([pending.then(rows => cn && !rows.length ? cached : rows),
+        new Promise(resolve => { timer = setTimeout(() => resolve(cached), cn ? 3000 : 750) })])
     } finally { clearTimeout(timer) }
   }
 
+  #cnSelection({keys: [fallback], owner}) {
+    const storage = 'public-auction-selection:' + owner + ':' + fallback
+    const saved = owner ? this.#kv.get(storage) : null
+    return {storage, saved, key: saved?.detected ?? fallback, selection: saved?.detected ? 'detected from your scan' : 'assumed'}
+  }
+
+  async #cachedCnPublicMarket(request) {
+    const {key, selection} = this.#cnSelection(request)
+    const row = await cnAuctionCoordinator(this.env).cnCachedMarket(key, request.items)
+    return row ? [{...row, selection}] : []
+  }
+
+  async #readCnPublicMarket(request) {
+    const choice = this.#cnSelection(request)
+    const market = cnAuctionCoordinator(this.env)
+    const scan = request.owner && request.scans.faction
+    const currentScan = scan && !(choice.saved?.evaluatedAt >= scan.at) ? scan : null
+    // Only send public item IDs to the shared coordinator.
+    const count = Math.min(currentScan?.prices.length ?? 0, CN_MATCH_ITEMS)
+    const sample = currentScan && {at: currentScan.at,
+      ids: Array.from({length: count}, (_, i) => currentScan.prices[Math.floor(i * currentScan.prices.length / count)][0])}
+    const result = await market.cnMarket(choice.key, request.items, sample)
+    if (!result?.market) return []
+    if (!result.candidates || !currentScan) return [{...result.market, selection: choice.selection}]
+    const saved = this.#kv.get(choice.storage)
+    if (!(saved?.evaluatedAt >= currentScan.at)) {
+      this.#kv.put(choice.storage, {evaluatedAt: currentScan.at,
+        detected: detectAuctionHouse(currentScan, result.candidates) ?? saved?.detected ?? null})
+    }
+    const next = this.#cnSelection(request)
+    const row = next.key === choice.key ? result.market : await market.cnCachedMarket(next.key, request.items, true)
+    return row ? [{...row, selection: next.selection}] : []
+  }
+
   async #readPublicMarket({keys, items, days, owner, scans}) {
+    if (!publicAuctionsEnabled(this.env)) return []
     const market = auctionCoordinator(this.env)
     const selected = await Promise.all(keys.map(async fallback => {
       const {house} = auctionSlot(fallback)

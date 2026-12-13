@@ -15,7 +15,7 @@ export {LiveState} from '../server/live-do.mjs'
 export {CloudRegistry} from './registry.mjs'
 export {CloudUsage} from './usage.mjs'
 import {clientFamily} from '../server/usage-metrics.mjs'
-import {auctionCoordinator, publicAuctionsEnabled} from './public-auctions.mjs'
+import {auctionCoordinator, cnAuctionCoordinator, cnAuctionsEnabled, publicAuctionsEnabled} from './public-auctions.mjs'
 export {PublicAuctionMarket} from './public-auctions.mjs'
 
 const clientMethods = ['none', 'client_secret_basic', 'client_secret_post']
@@ -1001,6 +1001,11 @@ export default {
       ctx.waitUntil(auctionCoordinator(env).runCron(event.scheduledTime).then(
         counts => console.log({route: 'public-auctions-cron', ...counts}),
         () => console.log({route: 'public-auctions-cron', failed: 1})))
+    }
+    if (cnAuctionsEnabled(env)) {
+      ctx.waitUntil(cnAuctionCoordinator(env).runCnCron(event.scheduledTime).then(
+        counts => console.log({route: 'cn-auctions-cron', ...counts}),
+        () => console.log({route: 'cn-auctions-cron', failed: 1})))
     }
   },
 

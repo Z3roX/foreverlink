@@ -583,6 +583,82 @@ await runtime(async f => {
 }, {BLIZZARD_CLIENT_ID: 'id-fixture'}, {durableObjects: auctionBindings, outboundService: request => fakeBlizzard(request)})
 console.log('Public auction OAuth, demand cron, retention, pricing views, and feature-off behavior passed.')
 
+const cnCalls = []
+const cnCollected = new Date(Date.now() - 2 * 60_000 + 8 * 3600_000).toISOString().slice(0, 16)
+const cnDay = cnCollected.slice(0, 10)
+const cnCollection = '北京时间 ' + cnCollected.replace('T', ' ')
+const cnHouses = ['pvp-alliance', 'normal-alliance', 'rp-alliance']
+const cnHouse = key => ({key, label: key, day: cnDay})
+const cnQuote = (item, price) => ({item_id: item, guidance: price + 10, q1: price + 5, q3: price + 20,
+  min: price, listings: 10, quantity: 30})
+await runtime(async f => {
+  const cn = await f.signUp()
+  const scanAt = Math.floor(Date.now() / 1000) - 5
+  const prices = Object.fromEntries(Array.from({length: 16}, (_, i) => [500 + i, [100, 1, 1, 100]]))
+  assert.equal((await f.put('/snapshot', cn.upload_token, {...fixtures.a, region: 'CN',
+    characters: [{...fixtures.a.characters[0], faction: 'Alliance', auctionMarket: 'fixture-market'}],
+    auctionScans: {'fixture-market': {faction: {at: scanAt, house: 'faction', prices}}},
+  })).status, 204)
+  const client = await (await f.register(callbacks[0])).json()
+  const tokens = await f.link(cn, client)
+  const call = async (token, args) => {
+    const wire = await (await f.mcp(token, 'tools/call', {name: 'economy', arguments: {view: 'history', ...args}})).text()
+    assert.ok(Buffer.byteLength(wire) < 48 * 1024)
+    const {error, result} = JSON.parse(wire)
+    assert.equal(error, undefined, wire)
+    assert.deepEqual(result.structuredContent.publicMarket, JSON.parse(result.content[0].text).publicMarket)
+    return result.structuredContent.publicMarket
+  }
+  const listed = await (await f.mcp(tokens.access_token, 'tools/list')).json()
+  const neutral = await call(tokens.access_token, {item: '500', house: 'neutral'})
+  assert.equal(neutral.houses[0].status, 'unavailable')
+  assert.equal(cnCalls.length, 0)
+  const first = await call(tokens.access_token, {item: '500'})
+  assert.equal(first.source, '无限图鉴 wuxianwow.com')
+  assert.equal(first.link, 'https://wuxianwow.com/ah?h=pvp-alliance')
+  assert.equal(first.houses[0].label, 'PvP · Alliance (assumed)')
+  assert.equal(first.houses[0].items[0].preferred, 'ownScan')
+  assert.equal(first.houses[0].items[0].sourceTurnover.daysOfSupply, 1.5)
+  assert.equal(first.houses[1].reason, 'Not available from public source')
+  assert.equal((await f.request('/__fixture_cron')).status, 204)
+  let detected
+  for (let i = 0; i < 4; i++) detected = await call(tokens.access_token, {item: '500', days: i + 1})
+  assert.equal(detected.link, 'https://wuxianwow.com/ah?h=normal-alliance')
+  assert.equal(detected.houses[0].label, 'Normal · Alliance (detected from your scan)')
+  assert.equal(detected.houses[0].items[0].min, 100)
+  assert.deepEqual((await (await f.mcp(tokens.access_token, 'tools/list')).json()).result, listed.result)
+
+  const us = await f.signUp()
+  assert.equal((await f.put('/snapshot', us.upload_token, fixtures.b)).status, 204)
+  const other = await f.link(us, client)
+  const before = cnCalls.length
+  assert.equal(await call(other.access_token, {item: '500'}), undefined)
+  assert.equal(cnCalls.length, before)
+}, {BLIZZARD_CLIENT_ID: 'id-fixture', BLIZZARD_CLIENT_SECRET: 'secret-fixture'}, {
+  durableObjects: auctionBindings,
+  outboundService: async request => {
+    const url = new URL(request.url)
+    if (url.hostname === 'public-data.tradeskillmaster.com') return new Response(tsmCsv)
+    assert.equal(url.href, 'https://wuxianwow.com/mcp', 'CN demand cannot reach Blizzard')
+    assert.equal(request.headers.get('User-Agent'), 'ForeverLink (+https://github.com/hubeiqiao/foreverlink)')
+    const rpc = await request.json()
+    assert.equal(rpc.params.name, 'auction_house')
+    const args = rpc.params.arguments
+    cnCalls.push(args)
+    const price = house => house === 'normal-alliance' ? 100 : 300
+    const stamp = {outcome: 'ok', house: cnHouse(args.house), reliable: true, snapshot_day: cnDay,
+      snapshot: {day: cnDay, collected_at: cnCollection, listings: 100, items_on_sale: 16}}
+    const data = args.view === 'prices' ? {...stamp, view: 'prices', results: []}
+      : args.house === 'all' ? {outcome: 'ok', view: 'item', item_id: args.item_id,
+        freshness: cnHouses.map(key => ({key, collected_at: cnCollection})),
+        houses: cnHouses.map(key => ({house: cnHouse(key), day: cnDay, on_sale: true, ...cnQuote(args.item_id, price(key))}))}
+        : {...stamp, view: 'item', item_id: args.item_id, today: cnQuote(args.item_id, price(args.house)),
+          sell: {days_of_supply: 1.5}}
+    return Response.json({jsonrpc: '2.0', id: rpc.id, result: {content: [{type: 'text', text: JSON.stringify(data)}]}})
+  },
+})
+console.log('CN auction routing, source attribution, cache, neutral availability, and scan detection passed.')
+
 await runtime(async f => {
   const a = await f.signUp()
   const b = await f.signUp()

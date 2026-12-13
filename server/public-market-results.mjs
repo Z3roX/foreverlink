@@ -4,6 +4,8 @@ import {
   AUCTION_HOUR, AUCTION_ITEM_LIMIT, AUCTION_MAX_AGE, AUCTION_STALE, PUBLIC_AUCTION_CREDIT, PUBLIC_AUCTION_SOURCE,
   auctionDemand, auctionScanSample, unpackAuctionSummary, validAuctionItem,
 } from './public-auctions.mjs'
+import {CN_AUCTION_CREDIT, CN_AUCTION_MAX_AGE, CN_AUCTION_SOURCE, CN_AUCTION_STALE, wuxianAuctionDemand,
+  wuxianAuctionSlot} from './wuxian-auctions.mjs'
 
 const estimateNote = 'Prefer a newer own scan for the same house. Otherwise cite the public snapshot and its age. ' +
   'Removed quantity is an estimate of listings removed before possible expiry, including cancellations. It bounds sales among those removals. ' +
@@ -41,15 +43,66 @@ function addBlock(result, block) {
   return encoder.encode(JSON.stringify(next)).byteLength + 1024 <= 48 * 1024 ? next : null
 }
 
+function ownObservation(scanAt, quote, house, observed, now) {
+  const own = Math.max(scanAt, quote?.house === house && quote.kind !== 'last_seen' ? Date.parse(quote.seen ?? quote.day) || 0 : 0)
+  return {preferred: own >= observed && own <= now ? 'ownScan' : 'publicMarket',
+    ...(own > 0 && own <= now ? {ownObservedAt: new Date(own).toISOString()} : {})}
+}
+
+function cnFreshness({observedAt, fetchedAt, snapshot}, now) {
+  if (!snapshot || !Number.isFinite(observedAt) || now - observedAt > CN_AUCTION_MAX_AGE) return null
+  const age = Math.max(0, now - observedAt)
+  return {snapshot, fetchedAt: new Date(fetchedAt).toISOString(), as_of: new Date(observedAt).toISOString(),
+    ageHours: Math.round(age / AUCTION_HOUR * 100) / 100, stale: age > CN_AUCTION_STALE}
+}
+
+async function withWuxianMarket(result, args, input, load, char, live, faction, items, now) {
+  const houses = [], keys = wuxianAuctionDemand(faction)
+  if (args.house !== 'neutral' && keys.length) {
+    const scan = fullScan(live, input.snapshot, char, 'faction')
+    const [market] = await load({region: 'cn', keys, items, owner: input.owner,
+      scans: {faction: auctionScanSample(scan, now)}}).catch(() => [])
+    const slot = market ?? wuxianAuctionSlot(keys[0])
+    const selection = market?.selection ?? 'assumed'
+    const scanAt = scan?.at > 0 && scan.at * 1000 <= now ? scan.at * 1000 : 0
+    const book = scanAt < market?.observedAt ? priceBook(live, input.snapshot, char, now / 1000, 'faction', items) : {}
+    const rows = []
+    for (const item of items) {
+      const row = market?.current?.[item]
+      if (!row) continue
+      const {observedAt, fetchedAt, snapshot, ...values} = row
+      const stamp = cnFreshness(row, now)
+      if (stamp) rows.push({item, ...values, ...stamp, ...ownObservation(scanAt, book[item], 'faction', observedAt, now)})
+    }
+    const pendingItems = market?.pendingItems ?? items
+    houses.push({house: 'faction', label: slot.label + ' (' + selection + ')', selection, region: 'CN', link: slot.link,
+      ...(market ? cnFreshness(market, now) : {}), items: rows,
+      ...(pendingItems.length ? {pendingItems} : {}),
+      ...(market?.unlistedItems?.length ? {unlistedItems: market.unlistedItems} : {})})
+  }
+  if (args.house !== 'faction') {
+    houses.push({house: 'neutral', region: 'CN', status: 'unavailable', reason: 'Not available from public source'})
+  }
+  if (!houses.length) return result
+  const header = {source: CN_AUCTION_SOURCE, credit: CN_AUCTION_CREDIT, link: houses[0].link ?? 'https://wuxianwow.com/ah',
+    unofficial: true, estimates: true,
+    note: 'Daily recorded listings in copper per unit. Median is the source’s quantity-weighted guidance price. Cite the source and collection time. Prefer a newer own scan for the same house.'}
+  const complete = addBlock(result, {...header, houses})
+  if (complete) return complete
+  const bounded = houses.map(house => house.items ? {...house, items: house.items.slice(0, 1)} : house)
+  return addBlock(result, {...header, houses: bounded, truncated: true}) ?? result
+}
+
 export async function withPublicMarket(result, name, args, input, armory, load, now = Date.now()) {
   const char = input.snapshot?.characters?.[0]
   const live = input.live?.characters?.[input.owner]
   const region = input.snapshot?.region || input.live?.region || armory?.link?.region
   const faction = live?.sections?.player?.data?.faction ?? char?.faction ?? armory?.result?.data?.faction
+  const items = resultItems(name, args, result.structuredContent, live, char)
+  if (region?.toLowerCase?.() === 'cn') return withWuxianMarket(result, args, input, load, char, live, faction, items, now)
   const keys = auctionDemand(region, faction)
   if (!keys.length) return result
 
-  const items = resultItems(name, args, result.structuredContent, live, char)
   const days = name === 'price_history' ? Math.max(1, Math.min(60, Number.isFinite(args.days) ? Math.floor(args.days) : 14)) : 0
   const scans = Object.fromEntries(['faction', 'neutral'].map(house => [house, fullScan(live, input.snapshot, char, house)]))
   const quotes = await load({keys, items, days, owner: input.owner,
@@ -69,17 +122,12 @@ export async function withPublicMarket(result, name, args, input, armory, load, 
       const summary = market.current[item]
       const history = market.history[item]
       if (!summary && !history) continue
-      const ownQuote = book[item]
-      const ownAt = Math.max(scanAt, ownQuote?.house === market.house && ownQuote.kind !== 'last_seen' ?
-        Date.parse(ownQuote.seen ?? ownQuote.day) || 0 : 0)
       const values = summary ? unpackAuctionSummary(summary) : null
       const soldPerDay = market.region.toUpperCase() === input.referencePrices?.region ? tsm.soldPerDay(item, true) : null
       const daysOfSupply = values && soldPerDay > 0 ? Math.round(values.totalQuantity / soldPerDay * 100) / 100 : null
       tsmUsed ||= daysOfSupply !== null
       historyUsed ||= Boolean(history)
-      rows.push({item, ...values,
-        preferred: ownAt >= market.observedAt && ownAt <= now ? 'ownScan' : 'publicMarket',
-        ...(ownAt > 0 && ownAt <= now ? {ownObservedAt: new Date(ownAt).toISOString()} : {}),
+      rows.push({item, ...values, ...ownObservation(scanAt, book[item], market.house, market.observedAt, now),
         ...(daysOfSupply !== null ? {daysOfSupply} : {}), ...(history ? {history} : {})})
     }
     if (rows.length) sources.push({house: market.house, label: market.label + ' (' + market.selection + ')',

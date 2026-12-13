@@ -32,7 +32,7 @@ const validId = n => Number.isSafeInteger(n) && n > 0
 export const validAuctionItem = n => validId(n) && n < 1e9
 export const hasAuctionCredentials = env => Boolean(env.BLIZZARD_CLIENT_ID && env.BLIZZARD_CLIENT_SECRET)
 
-async function readJson(response, maxBytes) {
+export async function readAuctionText(response, maxBytes) {
   if (Number(response.headers.get('Content-Length')) > maxBytes) {
     await response.body?.cancel()
     throw Error('Blizzard response too large')
@@ -51,7 +51,7 @@ async function readJson(response, maxBytes) {
       parts.push(decoder.decode(value, {stream: true}))
     }
     parts.push(decoder.decode())
-    return JSON.parse(parts.join(''))
+    return parts.join('')
   } catch {
     await reader.cancel().catch(() => {})
     throw Error('Invalid Blizzard response')
@@ -59,6 +59,8 @@ async function readJson(response, maxBytes) {
     reader.releaseLock()
   }
 }
+
+const readJson = async (response, maxBytes) => JSON.parse(await readAuctionText(response, maxBytes))
 
 export function auctionClient(env, fetchImpl = (...args) => fetch(...args), clock = Date.now) {
   if (!hasAuctionCredentials(env)) return null
