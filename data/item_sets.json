@@ -1,0 +1,33 @@
+{
+  "143": {
+    "name": "Devilsaur Armor", "nameZh": "魔暴龙护甲", "verified": true,
+    "source": "https://endgametools.com/en/wow-forever/items/15062",
+    "items": [15062, 15063],
+    "bonuses": [[2, "+2% chance to hit"]]
+  },
+  "186": {
+    "name": "Beaststalker Armor", "nameZh": "野兽追猎者", "verified": true,
+    "source": "https://endgametools.com/en/wow-forever/items/16677",
+    "items": [16674, 16675, 16676, 16677, 16678, 16679, 16680, 16681],
+    "bonuses": [[2, "+8 to every resistance"], [3, "+30 attack power"],
+      [4, "Taking a hit in combat has an 8% chance to clear a root (60 sec cooldown)"],
+      [5, "Melee and ranged auto-attacks have a 5% chance to restore 200 mana"],
+      [6, "+8 mana every 5 sec"]]
+  },
+  "515": {
+    "name": "Beastmaster Armor", "nameZh": "兽王", "verified": true,
+    "source": "https://forever-tool.com/en/item-sets/515/",
+    "items": [22010, 22011, 22013, 22015, 22016, 22017, 22060, 22061],
+    "bonuses": [[2, "+8 to every resistance"], [4, "Normal ranged attacks have a 4% chance to restore 200 mana"],
+      [6, "+40 attack power"], [8, "+200 armor"]]
+  },
+  "1669": {
+    "name": "Beastmaster Armor", "nameZh": "兽王", "verified": true,
+    "source": "https://endgametools.com/en/wow-forever/items/226901",
+    "items": [226897, 226898, 226899, 226900, 226901, 226902, 226903, 226904],
+    "bonuses": [[2, "+8 to every resistance"], [3, "+8 mana every 5 sec"],
+      [4, "Melee and ranged auto-attacks have a 5% chance to restore 200 mana"],
+      [5, "Taking a hit in combat has an 8% chance to clear a root (60 sec cooldown)"],
+      [6, "+40 attack power"]]
+  }
+}

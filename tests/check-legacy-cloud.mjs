@@ -79,6 +79,7 @@ else {
   // Economy listings help advertises pending auction sales in tools/list.
   // Unchanged live section guidance updates initialize and the character status view help in tools/list.
   // Community grounding guidance changes only initialize in the self-host and demo fingerprints.
-  assert.equal(hash, '8057932d3cd6f6b4c50c33572f293eacaf6c436bc2a75d3ed00fda75e0980c07')
+  // Economy history trend guidance changes only tools/list in both fixtures.
+  assert.equal(hash, 'a329098f977347b48ef9ca3a4db36e45d5af04091a089c2f514fb86ee3642aa2')
   console.log('Self-host and demo status, headers and response bytes match the expected wire contract.')
 }

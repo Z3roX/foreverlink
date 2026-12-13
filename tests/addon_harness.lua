@@ -48,7 +48,8 @@ function CreateFrame(kind, name)
     function f:SetInventoryItem(unit, slot)
       assert(unit == "player")
       if slot == 11 then
-        setLines(self, {"Fixture Belt", "Equip: Improves your chance to hit with ranged weapons by 1.0%.", "Equip: Improves your chance to hit with spells by 1%."})
+        setLines(self, {"Fixture Belt", "Equip: Improves your chance to hit with ranged weapons by 1.0%.",
+          "Equip: Improves your chance to hit with spells by 1%.", "(2) Set: Improves your chance to hit by 2%."})
       elseif slot == 2 then
         setLines(self, {"Fixture Necklace", "Soulbound", "+3 Stamina", "+7 Fixture Agility", "Durability 30 / 40"})
       else
@@ -164,6 +165,7 @@ if scenario ~= "no-state-apis" then
   function GetRangedCritChance() return 21.5 end
   function GetCritChance() error("API is restricted") end
   function GetHitModifier() return 4 end
+  if scenario == "basic" then function GetRangedHitModifier() return 5.25 end end
   function UnitRangedDamage() return 2.8, 150, 200 end
   function UnitAttackSpeed() return 2.6, 1.8 end
   function UnitStat(_, i) return 100, 100 + i * 2 end
@@ -171,8 +173,8 @@ if scenario ~= "no-state-apis" then
   function UnitResistance(_, i) return 10, 10 + i end
   function UnitHealthMax(unit) return unit == "pet" and 2400 or 3500 end
   function UnitPowerMax() return 2100 end
-  CR_HIT_RANGED = 8
-  function GetCombatRatingBonus() return 2.5 end
+  CR_HIT_RANGED = 7
+  function GetCombatRatingBonus(index) assert(index == CR_HIT_RANGED); return 2.5 end
   function GetInventoryItemLink(_, slot)
     return ({ [2] = "|Hitem:15411:1503:0|h[Neck]|h", [11] = "|Hitem:19325::0:0:0:0:0:42|h[Ring]|h",
       [15] = scenario == "basic" and "|Hitem:10249::::::-15:42|h[大师披风 of the Monkey]|h" })[slot]
@@ -218,8 +220,30 @@ if scenario ~= "no-state-apis" then
 end
 C_Item = { GetItemInfo = function(id)
   if type(id) == "string" then id = tonumber(id:match("item:(%d+)")) end
+  if scenario == "basic" and id == 10249 then return "大师披风", nil, 1, 25, 1, "", "", 1, "INVTYPE_CLOAK", 0, 50, 4, 1 end
   if id and id ~= 3030 then return "Item" .. id, nil, 1, ({ [10249] = 25 })[id], 1, "", "", 20, "", 0, 50, nil, nil, 0 end
 end }
+local statReads = {}
+local function fixtureItemStats(link)
+  assert(type(link) == "string" and link:find("|Hitem:", 1, true), "stats require the original item link")
+  statReads[link] = (statReads[link] or 0) + 1
+  local suffix = link:match(":(%-?%d+):42|h")
+  if suffix == "-15" then return {ITEM_MOD_AGILITY_SHORT = 12, ITEM_MOD_INTELLECT_SHORT = 7, OTHER_FIELD = "discard"} end
+  if suffix == "-16" then return {ITEM_MOD_AGILITY_SHORT = 18} end
+  if suffix == "-17" then return {ITEM_MOD_AGILITY_SHORT = 21} end
+end
+local bagCape = "|Hitem:10249::::::-16:42|h[大师披风 of the Falcon]|h"
+local bankCape = "|Hitem:10249::::::-17:42|h[大师披风 of the Tiger]|h"
+if scenario == "basic" then C_Item.GetItemStats = fixtureItemStats end
+if scenario == "bags-forever" then
+  GetItemStats = fixtureItemStats
+  local itemInfo = C_Item.GetItemInfo
+  C_Item.GetItemInfo = function(item)
+    if item == bankCape or item == 10249 then return "大师披风", nil, 1, 25, 1, "", "", 1, "INVTYPE_CLOAK", 0, 50, 4, 1, 2, 0, 999 end
+    return itemInfo(item)
+  end
+  C_Item.GetItemSetInfo = function(id) if id == 999 then return "Fixture Set" end end
+end
 local ringLevelReads = 0
 if scenario == "basic" then
   -- The neck reports its effective level, the cloak falls back to GetItemInfo, and the ring
@@ -381,11 +405,11 @@ if scenario ~= "no-state-apis" then
   C_PetJournal = { GetNumPets = function() return 100, 5 end }
 end
 C_Container = {
-  GetContainerNumSlots = function(bag) return bag == 0 and 4 or bag == 4 and 1 or 0 end,
+  GetContainerNumSlots = function(bag) return bag == 0 and (scenario == "basic" and 6 or 4) or bag == 4 and 1 or 0 end,
   GetContainerItemInfo = function(bag, slot)
     if bag == 4 then return { itemID = 3030, stackCount = 70 } end
     local items = { { itemID = 2453, stackCount = 7 }, { itemID = 2452, stackCount = 4 }, { itemID = 2453, stackCount = 3 },
-      { itemID = 3030, stackCount = 30 } }
+      { itemID = 3030, stackCount = 30 }, { itemID = 10249, hyperlink = bagCape }, { itemID = 10249, hyperlink = bagCape } }
     return items[slot]
   end,
 }
@@ -483,7 +507,8 @@ if scenario == "bags-forever" then
   for i = 1, 9 do Enum.BagIndex["CharacterBankTab_" .. i] = 5 + i end
   NUM_BAG_SLOTS, NUM_BANKBAGSLOTS = 4, nil
   containers = { [0] = { { itemID = 2453, stackCount = 7 } }, [5] = { { itemID = 8831, stackCount = 12 } },
-    [6] = { { itemID = 4306, stackCount = 20 } }, [14] = { { itemID = 13463, stackCount = 3 } },
+    [6] = { { itemID = 4306, stackCount = 20 } }, [14] = { { itemID = 13463, stackCount = 3 },
+      { itemID = 10249, hyperlink = bankCape } },
     [-1] = { { itemID = 9999, stackCount = 1 } }, [-2] = { { itemID = 9998, stackCount = 1 } } }
 elseif scenario == "bags-era" then
   NUM_BAG_SLOTS, NUM_BANKBAGSLOTS = 4, 6
@@ -932,6 +957,10 @@ if containers then
       "Era bank is -1 plus six bank bags")
     assert(not bank:find("9999", 1, true), "Era bank scanned past its last bank bag")
   end
+  if scenario == "bags-forever" then
+    assert(bank:find('"stats":{"agility":21}', 1, true) and bank:find('"suffixName":"of the Tiger"', 1, true)
+      and bank:find('"setID":999', 1, true) and bank:find('"setName":"Fixture Set"', 1, true), "missing bank gear details")
+  end
   -- A move inside an open bank tab or bank bag only fires the generic bag events.
   local tab = scenario == "bags-forever" and 14 or 10
   now = now + 5
@@ -1004,6 +1033,19 @@ if scenario == "basic" then
   assert(not equipment:find("Soulbound", 1, true), "inventory-only line is not an enchant")
   assert(not equipment:find("enchantUnknown", 1, true), "empty enchant field means no enchant")
   assert(equipment:find('"suffixID":-15', 1, true), "missing signed suffix ID")
+  assert(equipment:find('"stats":{"agility":12,"intellect":7}', 1, true), "missing per-link equipment stats")
+  assert(equipment:find('"suffixName":"of the Monkey"', 1, true), "missing suffix name")
+  local bags = assert(output:match(" bags 1/[^\n]+"), "missing bags")
+  assert(bags:find('"gear":[[10249,2,{', 1, true) and bags:find('"stats":{"agility":18}', 1, true),
+    "bag variants must retain stats and dedupe identical links")
+  local before, previousLines = statReads[bagCape], #lines
+  fire("PLAYER_MONEY"); drain()
+  assert(statReads[bagCape] == before + 1 and #lines == previousLines,
+    "identical links share one read per bag capture and unchanged payloads are deduped")
+  local stats = assert(output:match(" stats 1/[^\n]+"), "missing stats")
+  assert(stats:find('"rangedHitModifier":5.2500', 1, true), "missing native ranged hit modifier")
+  assert(stats:find('"itemHitPercent":1}', 1, true) or stats:find('"itemHitPercent":1,', 1, true),
+    "spell and set effects are not individual item equip effects")
   assert(equipment:find('"displayName":"大师披风 of the Monkey"', 1, true), "missing full link name")
   assert(not equipment:find('"suffixID":0', 1, true), "zero means no suffix")
   assert(equipment:find('[2,15411,{', 1, true) and equipment:match('%[2,15411,(%b{})'):find('"itemLevel":63', 1, true),

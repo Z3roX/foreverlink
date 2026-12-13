@@ -31,7 +31,7 @@ const armoryStat = (stat, groups) => {
 }
 
 export function selectedStat(stat, current, saved, snapshot, armory, confirmedAt) {
-  const selection = {stat, ...(/^(?:rangedCrit|meleeCrit|hitModifier|itemHitPercent|ratingBonus\.(?:melee|ranged|spell)(?:Hit|Crit|Haste))$/.test(stat)
+  const selection = {stat, ...(/^(?:rangedCrit|meleeCrit|hitModifier|rangedHitModifier|itemHitPercent|ratingBonus\.(?:melee|ranged|spell)(?:Hit|Crit|Haste))$/.test(stat)
     ? {unit: 'percent'} : {})}
   const captures = statCaptures(current, saved, confirmedAt)
   if (saved?.stats) captures.push({data: saved.stats, src: saved.stats.src || saved.stats.source || 'Owner snapshot/stats',

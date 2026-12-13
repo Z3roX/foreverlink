@@ -442,6 +442,7 @@ class LiveTest(unittest.TestCase):
                 self.assertEqual(data['stats']['attributes']['agility'], 104)
                 self.assertEqual(data['stats']['ratingBonus']['rangedHit'], 2.5)
                 self.assertEqual(data['stats'].get('itemHitPercent'), 1 if scenario == 'basic' else None)
+                self.assertEqual(data['stats'].get('rangedHitModifier'), 5.25 if scenario == 'basic' else None)
                 self.assertNotIn('meleeCrit', data['stats'])
                 expected = {'enchant': 1503, 'cur': 30, 'max': 40, 'name': 'Item15411', 'displayName': 'Neck'}
                 ring = {'name': 'Item19325', 'displayName': 'Ring'}
@@ -767,11 +768,11 @@ class LiveTest(unittest.TestCase):
         self.assertEqual(q['quests'][1]['objectiveSummary'], '雪' * 300)
         self.assertTrue(q['quests'][1]['complete'])
         self.assertEqual(c['recipes']['Alchemy']['data']['recipes'][0]['mats'], [[2453, 1], [2452, 1]])
-        self.assertEqual(dict(map(tuple, c['sections']['bags']['data']['items'])), {2452: 4, 2453: 10, 3030: 100})
+        self.assertEqual(dict(map(tuple, c['sections']['bags']['data']['items'])), {2452: 4, 2453: 10, 3030: 100, 10249: 2})
         self.assertNotIn('prices', c['sections'])  # no auction house opened: the read cannot be told apart by house
         saved = c['sections']['pricesSaved']['data']
         self.assertEqual(saved['market'], 'saved')
-        self.assertEqual({p['id']: p['min'] for p in saved['prices']}[3827], 900)  # product price refreshed after the recipe read
+        self.assertEqual({p['id']: p.get('min') for p in saved['prices']}[3827], 900)  # product price refreshed after the recipe read
         kinds = [e['kind'] for e in c['events']]
         self.assertEqual(kinds.count('loot'), 1)  # another player's loot is not recorded
         self.assertEqual(kinds.count('encounter'), 1)
@@ -782,6 +783,9 @@ class LiveTest(unittest.TestCase):
         self.assertEqual([row[:2] for row in equipped], [[2, 15411], [11, 19325], [15, 10249]])
         self.assertEqual(equipped[2][2]['suffixID'], -15)
         self.assertEqual(equipped[2][2]['displayName'], '大师披风 of the Monkey')
+        self.assertEqual(equipped[2][2]['suffixName'], 'of the Monkey')
+        self.assertEqual(equipped[2][2]['stats'], {'agility': 12, 'intellect': 7})
+        self.assertEqual(c['sections']['bags']['data']['gear'][0][2]['stats'], {'agility': 18})
         tal = c['sections']['talents']['data']
         self.assertEqual((tal['active'], tal['unspent']), (1, 0))
         g1 = tal['groups'][0]['trees']
@@ -974,7 +978,7 @@ class LiveTest(unittest.TestCase):
         self.assertEqual([(e['eventTime'], e['data']) for e in events], [(at + 30, {'instance': 'Cavern'})])
 
     def test_container_layouts_split_bags_and_bank(self):
-        expected = {'bags-forever': ([[2453, 8], [8831, 12]], [[4306, 20], [13463, 4]]),
+        expected = {'bags-forever': ([[2453, 8], [8831, 12]], [[4306, 20], [10249, 1], [13463, 4]]),
                     'bags-era': ([[2453, 8], [3030, 70]], [[4306, 20], [8831, 12], [13463, 4]])}
         for scenario, (bags, bank) in expected.items():
             with self.subTest(layout=scenario):
@@ -982,6 +986,9 @@ class LiveTest(unittest.TestCase):
                 sections = st.snapshot()['characters']['id-Hunterx']['sections']
                 self.assertEqual(sections['bags']['data']['items'], bags)
                 self.assertEqual(sections['bank']['data']['items'], bank)
+                if scenario == 'bags-forever':
+                    detail = sections['bank']['data']['gear'][0][2]
+                    self.assertEqual((detail['setID'], detail['setName'], detail['stats']), (999, 'Fixture Set', {'agility': 21}))
 
     def test_loadout_collectors_and_capabilities(self):
         for scenario in ('basic', 'modern-loadout'):

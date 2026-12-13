@@ -41,9 +41,16 @@ const eventKey = value => typeof value === 'string' && /^[\w:.-]{1,96}$/.test(va
 const house = oneOf('faction', 'neutral')
 const source = oneOf('general.log', 'general.log:console', 'combatlog', 'savedvariables')
 const positiveNumber = value => Number.isFinite(value) && value > 0 ? value : undefined
-const equipDetail = shape({cur: number, max: number, enchant: number, enchantUnknown: boolean,
-  enchantText: text, suffixID: number, name: text, displayName: text, equipLoc: text, subclass: number,
-  itemLevel: positiveNumber})
+const itemStats = dictionary(key => /^[a-z][a-z0-9_]{0,39}$/.test(key),
+  value => Number.isFinite(value) && value !== 0 && Math.abs(value) < 1e6 ? value : undefined)
+const stats = value => {
+  const entries = Object.entries(itemStats(value) ?? {}).slice(0, 40)
+  return entries.length ? Object.fromEntries(entries) : undefined
+}
+const itemDetail = {suffixID: number, suffixName: text, name: text, displayName: text, equipLoc: text,
+  setID: positiveNumber, setName: text, subclass: number, itemLevel: positiveNumber, stats}
+const equipDetail = shape({...itemDetail, cur: number, max: number, enchant: number, enchantUnknown: boolean, enchantText: text})
+const inventoryGear = list(tuple(3, positiveNumber, positiveNumber, shape(itemDetail)))
 const equipment = shape({items: list(tuple(2, number, number, equipDetail))})
 const stack = tuple(2, number, number)
 const attackPower = shape({base: number, pos: number, neg: number})
@@ -95,8 +102,8 @@ const sections = {
   quests: shape({count: number, quests: list(shape({id: number, title: text, level: number, zone: text,
     complete: boolean, failed: boolean, readyForTurnIn: boolean, objectives: list(objective), objectiveSummary: text}))}),
   skills: shape({skills: list(shape({name: text, rank: number, max: number, skillLine: number, bonus: number, kind: text}))}),
-  bags: shape({money: number, items: list(stack), ammo: shape({id: number, count: number, usesAmmo: boolean})}),
-  bank: shape({items: list(stack)}),
+  bags: shape({money: number, items: list(stack), gear: inventoryGear, ammo: shape({id: number, count: number, usesAmmo: boolean})}),
+  bank: shape({items: list(stack), gear: inventoryGear}),
   mail: shape({shown: whole, total: whole, unresolved: whole, mails: list(mailRow)}),
   lockouts: shape({lockouts: list(shape({name: text, resetIn: number, difficulty: text, raid: boolean, bosses: number, killed: number}))}),
   prices, pricesNeutral: prices, pricesSaved: prices,
@@ -111,7 +118,7 @@ const sections = {
     nodes: list(shape({id: number, rank: number, max: number, x: number, y: number, needSpent: number, spell: number,
       name: text, desc: text}))}))}),
   stats: shape({rangedAP: attackPower, meleeAP: attackPower, rangedCrit: number, meleeCrit: number,
-    hitModifier: number, itemHitPercent: number, armor: number, healthMax: number, manaMax: number,
+    hitModifier: number, rangedHitModifier: number, itemHitPercent: number, armor: number, healthMax: number, manaMax: number,
     rangedDamage: shape({min: number, max: number, speed: number}), attackSpeed: shape({main: number, off: number}),
     attributes: shape({strength: number, agility: number, stamina: number, intellect: number, spirit: number}),
     resistances: shape({holy: number, fire: number, nature: number, frost: number, shadow: number, arcane: number}),
@@ -166,8 +173,9 @@ const capabilities = new Set((
   'C_TradeSkillUI.GetAllRecipeIDs C_TradeSkillUI.GetRecipeSchematic GetTradeSkillInfo GetCraftInfo ' +
   'C_Container.GetContainerItemInfo GetSavedInstanceInfo ConsoleEcho C_Log.LogMessage LoggingChat LoggingCombat ' +
   'issecretvalue Auctionator.API.v1.GetAuctionPriceByItemID UnitRangedAttackPower UnitAttackPower GetRangedCritChance ' +
-  'GetCritChance GetHitModifier UnitRangedDamage UnitAttackSpeed UnitStat UnitArmor UnitResistance UnitHealthMax ' +
+  'GetCritChance GetHitModifier GetRangedHitModifier UnitRangedDamage UnitAttackSpeed UnitStat UnitArmor UnitResistance UnitHealthMax ' +
   'UnitPowerMax UnitManaMax GetCombatRatingBonus GetInventoryItemLink GetInventoryItemDurability GetRepairAllCost ' +
+  'C_Item.GetItemStats GetItemStats C_Item.GetItemSetInfo GetItemSetInfo ' +
   'UnitCreatureFamily GetPetHappiness GetPetLoyalty GetPetTalentPoints GetPetTrainingPoints C_PetInfo.GetPetHappiness ' +
   'C_PetInfo.GetPetLoyalty C_PetInfo.GetPetTrainingPoints HasPetSpells GetSpellBookItemName C_SpellBook.HasPetSpells ' +
   'Enum.SpellBookSpellBank.Pet C_Spell.GetSpellSubtext GetPetActionInfo GetUnspentTalentPoints Enum.TraitConfigType ' +
@@ -326,7 +334,7 @@ const ids = list(number)
 const strings = list(text)
 const maybeText = nullable(text), maybeNumber = nullable(number)
 const savedSlot = shape({slot: number, id: maybeNumber, count: maybeNumber, enchant: maybeNumber,
-  why: text, itemLevel: number, name: text, suffixID: number})
+  why: text, ...itemDetail})
 const inventory = dictionary(key => /^-?\d{1,4}$/.test(key), list(savedSlot))
 const savedVendor = numeric(tuple(1, maybeNumber, maybeNumber, maybeNumber))
 const savedRecipes = shape({source: text, vendor: savedVendor, itemNames: names, itemNamesZh: names,
@@ -391,8 +399,10 @@ const catalogNames = shape({
 const gear = shape({version: number, as_of: text, generation: number, items: numeric(tuple(7, text, maybeNumber,
   maybeNumber, maybeNumber, number, number, text, maybeText, maybeNumber, maybeNumber)),
   rank: keyed(keyed(keyed(list(tuple(2, number, number)))))})
+const itemSets = numeric(shape({name: text, nameZh: text, items: ids, verified: boolean, source: text,
+  bonuses: list(tuple(2, positiveNumber, text))}))
 export const projectCatalog = shape({
   version: number, generation: number, source: text, build: maybeText, as_of: maybeText,
   quests: numeric(quest), npcs: numeric(entity), objects: numeric(entity),
-  items: numeric(shape({n: maybeText, zn: text, d: ids})), zonesZh: names, names: catalogNames, gear: nullable(gear),
+  items: numeric(shape({n: maybeText, zn: text, d: ids})), zonesZh: names, names: catalogNames, gear: nullable(gear), itemSets,
 })

@@ -2,6 +2,8 @@
 // and a price seen only before the newest full scan is labelled stale and never offered as current.
 import assert from 'node:assert/strict'
 import { liveQuery, priceBook } from '../server/live-tools.mjs'
+import { assembleState, callTool } from '../server/mcp-core.mjs'
+import { resolveTool, tools } from '../server/tool-query.mjs'
 
 const DAY = 86400
 const now = Date.UTC(2026, 11, 9, 20) / 1000
@@ -33,6 +35,16 @@ const h = liveQuery(snap, live, 'price_history', {item: String(BOOK), house: 'fa
 assert.deepEqual([h.series.faction.newestScan.at, h.series.faction.newestScan.listed], [new Date(scan.at * 1000).toISOString(), false])
 assert.equal(h.series.faction.quote.current, false)
 assert.ok(h.warnings.some(w => w.code === 'not_in_newest_scan'))
+const args = {view: 'price', item: String(BOOK), lang: 'zh'}
+const price = state => callTool(resolveTool('economy', args), args, assembleState(snap, state, null), now).structuredContent
+assert.equal(price(live).history, undefined, 'a saved quote is not daily history')
+const withHistory = {...live, priceHistory: {[owner]: {faction: {[BOOK]: [[Math.floor(now / DAY) - 2, 29400, null, 5]]}}}}
+const {history: pointer} = price(withHistory)
+assert.equal(pointer.tool, 'economy')
+assert.deepEqual(pointer.args, {view: 'history', item: String(BOOK), id: owner, lang: 'zh'})
+const follow = callTool(resolveTool(pointer.tool, pointer.args), pointer.args, assembleState(snap, withHistory, null), now).structuredContent
+assert.equal(follow.series.faction.days[0].lowest, 29400)
+assert.match(tools.find(tool => tool.name === 'economy').inputSchema.properties.view.description, /history.+trends/i)
 // Flip finders never treat it as a buy.
 assert.ok(!liveQuery(snap, live, 'vendor_flips', {}, now).buyAndVendor.items.some(x => x.item === BOOK))
 

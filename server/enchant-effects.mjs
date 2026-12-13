@@ -32,6 +32,30 @@ export function recipeEffect(db, spell) {
   return enchant === null ? {} : {enchantId: enchant, ...enchantEffect(db, enchant)}
 }
 
+const primaryByClass = {
+  WARRIOR: ['strength', 'strength', 'stamina'], PALADIN: ['intellect', 'stamina', 'strength'],
+  HUNTER: ['agility', 'agility', 'agility'], ROGUE: ['agility', 'agility', 'agility'],
+  PRIEST: ['intellect', 'spirit', 'intellect'], SHAMAN: ['intellect', 'agility', 'intellect'],
+  MAGE: ['intellect', 'intellect', 'intellect'], WARLOCK: ['intellect', 'intellect', 'intellect'],
+  DRUID: ['intellect', 'agility', 'intellect'],
+}
+const fallbackPrimary = {PALADIN: 'strength', PRIEST: 'intellect', SHAMAN: 'intellect', DRUID: 'intellect'}
+const attributes = new Set(['strength', 'agility', 'stamina', 'intellect', 'spirit'])
+
+export function orderEnchantOptions(options, job, talents) {
+  const trees = (talents?.groups?.find(group => group.group === talents.active) ?? talents?.groups?.[0])?.trees ?? []
+  const ranked = trees.map((tree, index) => ({index, points: tree.points ?? 0})).sort((a, b) => b.points - a.points)
+  const spec = ranked[0]?.points > (ranked[1]?.points ?? 0) ? ranked[0].index : null
+  const primary = primaryByClass[job]?.[spec] ?? fallbackPrimary[job] ?? primaryByClass[job]?.[0]
+  const rank = stat => stat === primary || stat === 'all_stats' ? 0 : attributes.has(stat) ? 1 : 2
+  return options.map(option => {
+    const effects = Array.isArray(option.effect) ? option.effect : [option.effect]
+    const tier = Math.min(...effects.map(effect => rank(effect.stat)))
+    const amount = Math.max(...effects.filter(effect => rank(effect.stat) === tier).map(effect => effect.amount ?? 0))
+    return {option, tier, amount}
+  }).sort((a, b) => a.tier - b.tier || b.amount - a.amount || a.option.spell - b.option.spell).map(row => row.option)
+}
+
 // Enchanting recipes with a verified effect for one catalog slot, with reagents, so slot advice never
 // rests on a guessed amount. unverified counts the slot's recipes whose effect is unknown.
 export function slotOptions(db, slot, itemName = () => null) {
@@ -43,6 +67,5 @@ export function slotOptions(db, slot, itemName = () => null) {
     options.push({spell: Number(spell), name: row.name ?? null, ...(row.learnedAt != null ? {learnedAt: row.learnedAt} : {}),
       effect, effectText, reagents: (row.reagents ?? []).map(([item, count]) => ({item, count, name: itemName(item) ?? null}))})
   }
-  options.sort((a, b) => (a.learnedAt ?? 0) - (b.learnedAt ?? 0) || a.spell - b.spell)
   return {options, unverified: unverified.size}
 }

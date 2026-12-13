@@ -703,6 +703,24 @@ function recentPostings(postings, houses, results, since, now, name, perItem = 5
     })}))
 }
 
+function priceSeriesRows(live, snapshot, id, snapChar, house, item) {
+  return (house === unknownHouse ? snapshot?.auctionHistory?.[snapChar?.market]?.[item]
+    : live?.priceHistory?.[id]?.[house]?.[item]) ?? []
+}
+
+export function priceHistoryPointer(live, snapshot, args, item, now) {
+  if (!Number.isSafeInteger(item) || item <= 0) return {}
+  const {id, house, lang} = args
+  const snapChar = snapshot?.characters?.find(char => char.id === id)
+  const houses = house && house !== 'both' ? [house] : ['faction', 'neutral']
+  const today = dayOf(now)
+  const days = [...houses, unknownHouse].flatMap(key =>
+    priceSeriesRows(live, snapshot, id, snapChar, key, item).map(([day]) => today - day))
+  if (!days.some(age => age >= 0 && age < 60)) return {}
+  return {history: {tool: 'economy', args: {view: 'history', item: String(item), ...(id ? {id} : {}),
+    ...(house ? {house} : {}), ...(lang ? {lang} : {}), ...(days.some(age => age >= 0 && age < 14) ? {} : {days: 60})}}}
+}
+
 function priceHistory(live, snapshot, args, now, db, reference) {
   const [id, c] = pickCharacter(live, args, snapshot)
   const snapChar = snapshot?.characters?.find(x => x.id === id)
@@ -723,8 +741,7 @@ function priceHistory(live, snapshot, args, now, db, reference) {
     const scan = fullScan(c, snapshot, snapChar, house)
     const latest = unlabelled ? unknown : scanPrices(scan, house, now)[item]
     const used = unlabelled ? unknown : priceBook(c, snapshot, snapChar, now, house, [item])[item]
-    const rows = (unlabelled ? snapshot?.auctionHistory?.[snapChar?.market]?.[item]
-      : live?.priceHistory?.[id]?.[house]?.[item]) || []
+    const rows = priceSeriesRows(live, snapshot, id, snapChar, house, item)
     const anchor = rows.findLast(row => row[0] <= dayOf(now) - 7 && row[1] != null)
     const current = rows.findLast(row => row[0] <= dayOf(now) && row[1] != null)
     series[house] = {latest: latest ? {...latest, lowest: latest.kind === 'lowest' ? latest.copper : null} : null,
@@ -1022,7 +1039,8 @@ export function inventoryCapture(snapshot, snapChar, liveChar, kind, now, confir
   const useLive = Array.isArray(sec?.data?.items) &&
     (kind === 'bags' || !saved || compareInstants(eventTime, savedAt) >= 0)
   if (!useLive && !saved) return null
-  const rows = useLive ? sec.data.items : Object.values(saved).flat().map(row => [row.id, row.count])
+  const savedRows = useLive ? [] : Object.values(saved).flat()
+  const rows = useLive ? sec.data.items : savedRows.map(row => [row.id, row.count])
   const counts = new Map()
   for (const row of rows) {
     if (!Array.isArray(row)) continue
@@ -1031,11 +1049,34 @@ export function inventoryCapture(snapshot, snapChar, liveChar, kind, now, confir
       counts.set(id, (counts.get(id) ?? 0) + count)
     }
   }
+  const gearMeta = sec ? {src: (sec.source || 'ForeverLink') + '/' + kind, as_of: eventTime} : null
   const meta = useLive
-    ? {...sectionMeta(sec, now), src: (sec.source || 'ForeverLink') + '/' + kind, as_of: eventTime}
+    ? {...sectionMeta(sec, now), ...gearMeta}
     : {source: 'savedvariables:BagBrother', savedAt, src: 'SavedVariables:BagBrother/' + kind, as_of: savedAt}
   const freshness = useLive ? sectionFreshness(liveChar, kind, confirmedAt) : {}
-  return {counts, meta, freshness}
+  const observedGear = sec?.data?.gear
+  return {counts, meta, freshness, gearMeta,
+    gear: useLive || !observedGear?.length ? observedGear : matchingGear(observedGear, savedRows)}
+}
+
+// BagBrother can save a newer file without opening the bank. Keep details for matching variants
+// at their own capture time, and leave unmatched variants with the saved inventory count only.
+function matchingGear(gear, saved) {
+  const counts = (rows, variant) => {
+    const totals = new Map()
+    for (const row of rows) {
+      const [key, count] = variant(row)
+      if (Number.isSafeInteger(count) && count > 0) totals.set(key, (totals.get(key) ?? 0) + count)
+    }
+    return totals
+  }
+  const key = (id, suffix) => id + ':' + (suffix ?? 0)
+  const old = counts(gear, ([id, count, detail]) => [key(id, detail.suffixID), count])
+  const current = counts(saved, row => [key(row.id, row.suffixID), row.count])
+  return gear.filter(([id, , detail]) => {
+    const variant = key(id, detail.suffixID)
+    return old.get(variant) === current.get(variant)
+  })
 }
 
 export const inventoryStamp = capture => ({src: capture?.meta.src ?? null, as_of: capture?.meta.as_of ?? null,

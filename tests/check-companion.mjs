@@ -79,6 +79,29 @@ function raidReadinessUsesDatedCaptures() {
   const {structuredContent} = callTool(resolveTool('readiness', args), args, {owner: id, snapshot: offline}, now)
   assert.equal(structuredContent.hit.src, 'Owner snapshot/ForeverLink/stats')
   assert.equal(structuredContent.hit.as_of, stamp(now - 20))
+  const complete = {hitModifier: 2, ratingBonus: {rangedHit: 1.8999999761581}, itemHitPercent: 5.9}
+  const completeLive = {...live, characters: {[id]: {sections: {...c.sections, stats: sec(complete)}}}}
+  const full = raid(snapshot, completeLive).hit
+  const compact = companionQuery(snapshot, completeLive, 'raid_ready', {focus: 'hit'}, now)
+  for (const hit of [full, compact]) {
+    assert.equal(hit.totalPercent, 9.8)
+    assert.equal(hit.totalBasis, 'legacy_estimate')
+    assert.match(hit.note, /GetHitModifier\(\).*melee.*rating.*direct.*equip effects/i)
+  }
+  for (const [modifier, expected] of [[6.9, 8.8], [0, 1.9]]) {
+    const native = projectLive({...live, characters: {[id]: {sections: {...c.sections,
+      stats: sec({...complete, rangedHitModifier: modifier})}}}})
+    const nativeFull = raid(snapshot, native).hit
+    const nativeCompact = companionQuery(snapshot, native, 'raid_ready', {focus: 'hit'}, now)
+    for (const hit of [nativeFull, nativeCompact]) {
+      assert.equal(hit.totalPercent, expected, 'use the native ranged modifier without adding the tooltip subtotal')
+      assert.equal(hit.rangedHitModifier, modifier)
+      assert.equal(hit.hitModifier, 2)
+      assert.equal(hit.itemHitPercent, 5.9)
+      assert.equal(hit.totalBasis, 'forever_character_sheet')
+      assert.match(hit.note, /GetRangedHitModifier\(\).*GetCombatRatingBonus\(CR_HIT_RANGED\)/i)
+    }
+  }
 }
 
 function combatMarksUnobservedPetDamage() {

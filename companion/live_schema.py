@@ -64,7 +64,7 @@ PET = fields(numbers='level healthMax happiness damagePercent loyaltyRate traini
              actionBar=[fields(numbers='slot spell rank', strings='name command',
                                flags='autocastAllowed autocastEnabled')],
              talents=fields(numbers='unspent', strings='source status', talents=[TALENT]))
-STATS = fields(numbers='rangedCrit meleeCrit hitModifier armor healthMax manaMax itemHitPercent',
+STATS = fields(numbers='rangedCrit meleeCrit hitModifier rangedHitModifier armor healthMax manaMax itemHitPercent',
                rangedAP=fields(numbers='base pos neg'), meleeAP=fields(numbers='base pos neg'),
                rangedDamage=fields(numbers='min max speed'), attackSpeed=fields(numbers='main off'),
                attributes=fields(numbers='strength agility stamina intellect spirit'),
@@ -76,9 +76,20 @@ PRICES = fields(strings='source', market=choice('faction', 'neutral', 'saved', '
                 prices=[fields(numbers='id min ageDays vendor bind', strings='name', flags='otherHouse')])
 SCAN = fields(numbers='at', market=choice('faction', 'neutral'),
               items=[(NUM, NUM, NUM, NUM, NUM, [PAIR])], ref=[(NUM, NUM, NUM)])
-EQUIP_DETAIL = fields(numbers='cur max enchant suffixID subclass', strings='enchantText displayName name equipLoc',
+def item_stats(value):
+    if not isinstance(value, dict):
+        return DROP
+    stats = {key: amount for key, amount in value.items() if re.fullmatch(r'[a-z][a-z0-9_]{0,39}', key)
+             and type(amount) in (int, float) and -1e6 < amount < 1e6 and amount != 0}
+    return dict(list(stats.items())[:40]) or DROP
+
+
+ITEM_DETAIL = fields(numbers='suffixID setID subclass', strings='displayName name equipLoc suffixName setName',
+                     stats=item_stats,
+                     itemLevel=lambda v: v if type(v) in (int, float) and math.isfinite(v) and v > 0 else DROP)
+EQUIP_DETAIL = fields(numbers='cur max enchant', strings='enchantText',
                       flags='enchantUnknown',
-                      itemLevel=lambda v: v if type(v) in (int, float) and math.isfinite(v) and v > 0 else DROP)
+                      **ITEM_DETAIL)
 def equipment_row(value):
     schema = PAIR if isinstance(value, list) and len(value) == 2 else (*PAIR, EQUIP_DETAIL)
     return project(value, schema)
@@ -125,8 +136,8 @@ SECTIONS = {
                                   type=choice('monster', 'item', 'object', 'event', 'log', 'spell', 'player',
                                               'money', 'progressbar', 'reputation'))])]),
     'skills': fields(skills=[fields(numbers='rank max bonus skillLine', strings='name kind')]),
-    'bags': fields(numbers='money', items=[PAIR], ammo=fields(numbers='id count', flags='usesAmmo')),
-    'bank': fields(items=[PAIR]),
+    'bags': fields(numbers='money', items=[PAIR], gear=[(*PAIR, ITEM_DETAIL)], ammo=fields(numbers='id count', flags='usesAmmo')),
+    'bank': fields(items=[PAIR], gear=[(*PAIR, ITEM_DETAIL)]),
     'mail': fields(shown=whole, total=whole, unresolved=whole, mails=[mail_row]),
     'lockouts': fields(lockouts=[fields(numbers='resetIn bosses killed', strings='name difficulty', flags='raid')]),
     'prices': PRICES, 'pricesSaved': PRICES, 'pricesNeutral': PRICES,

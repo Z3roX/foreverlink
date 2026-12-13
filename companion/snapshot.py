@@ -76,9 +76,11 @@ def items(d):
   if m and isinstance(slot,int):
    row=dict(slot=slot,id=int(m[1]),count=int(m[2] or 1))
    # BagBrother may collapse short links to a bare item ID, losing the enchant field.
-   fields=m[0].split(';',1)[0].split(':',2)
+   fields=m[0].split(';',1)[0].split(':')
    if len(fields)>1 and (not fields[1] or fields[1].isdigit()):
     row['enchant']=int(fields[1] or 0) or None
+   if len(fields)>6 and re.fullmatch(r'-?\d+', fields[6]) and int(fields[6]):
+    row['suffixID']=int(fields[6])
    out.append(row)
   elif type(slot) is int and s is not None:out.append(dict(slot=slot,id=None,count=None,why='Unsupported item representation'))
  return out

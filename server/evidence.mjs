@@ -102,8 +102,10 @@ export function evidenceFor(name, out, inputs, id, args, now = Date.now() / 1000
 
 const NULL_REASON = 'No supporting observation for this field'
 const MAX_RESPONSE = 48 * 1024
-const upgradeFields = new Set(['item', 'name', 'itemLevel', 'gain', 'owned', 'location', 'source', 'sourceKind',
-  'current_unknown', 'needsLevel', 'quest', 'questState', 'origin', 'forever_verified', 'src', 'as_of', 'why'])
+const GEAR_CONTINUATION_BASE = 1_000_000
+const gearCandidateFields = new Set(['item', 'name', 'itemLevel', 'gain', 'owned', 'location', 'source', 'sourceKind',
+  'current_unknown', 'needsLevel', 'quest', 'questState', 'origin', 'forever_verified',
+  'stats', 'suffixID', 'suffixName', 'setID', 'setName'])
 const hasNull = value => value === null || (Array.isArray(value) && value.some(hasNull))
 
 // Compact projections already stamp their fact groups. Keep both MCP representations.
@@ -121,46 +123,59 @@ export function buildToolResult(out, evidence, offset = 0, card = null, replacer
   let hasMore = false
   const encoder = new TextEncoder()
   // Page candidates independently of the equipped items and enchant summary.
-  const gearSlots = out.enchants && Array.isArray(out.slots) ? out.slots : []
-  const upgradeLists = new Set(gearSlots.map(slot => slot.upgrades).filter(Array.isArray))
+  const gearSlots = Array.isArray(out.slots) && (out.enchants || out.slots.some(slot => Array.isArray(slot.owned))) ? out.slots : []
+  const upgradeLists = gearSlots.map(slot => slot.upgrades).filter(Array.isArray)
+  const candidates = new Set(upgradeLists.flat())
+  const gearLists = [...upgradeLists, out.sets, ...gearSlots.map(slot => slot.owned)].filter(Array.isArray)
+  let gearPage
+  const sets = Array.isArray(out.sets) ? out.sets : []
+  const setLists = sets.flatMap(set => [set.pieces, set.bonuses]).filter(Array.isArray)
+  const setRows = setLists.flat()
   const inventoryLists = [out.equipment, out.travel, out.live?.equip?.items, out.enchants?.enchanted, out.enchants?.unenchanted,
-    ...gearSlots.map(slot => slot.current)].filter(Array.isArray)
-  const inventoryRows = inventoryLists.flat()
-  const inventory = new Set([out.enchants, out.live?.equip, gearSlots, ...gearSlots, ...inventoryLists, ...inventoryRows,
-    ...inventoryRows.map(row => row?.enchant)])
+    ...gearSlots.map(slot => slot.current), ...setLists, ...setRows.map(row => row.locations)].filter(Array.isArray)
+  const inventoryRows = [...inventoryLists.flat(), ...gearSlots.flatMap(slot => slot.owned ?? []), ...sets]
+  const gearGroups = new Set(gearSlots)
+  const options = (out.enchants?.unenchanted ?? []).flatMap(slot => slot.options ?? [])
+  const optionReagents = options.map(row => row.reagents).filter(Array.isArray)
+  const inventory = new Set([out.enchants, out.live?.equip, gearSlots, ...gearGroups, ...inventoryLists, ...inventoryRows,
+    ...inventoryRows.map(row => row?.enchant), ...options, ...optionReagents, ...optionReagents.flat(),
+    ...options.map(row => row.effect), ...options.flatMap(row => row.effect ?? [])])
   const limitString = t => {
     if (t.length <= 2048) return t
     truncated = true
     return t.slice(0, 2048)
   }
-  const visit = (v, inherited, cap, depth = 0, candidate = false) => {
+  const visit = (v, inherited, cap, depth = 0) => {
     if (v === null || v === undefined || (typeof v === 'number' && !Number.isFinite(v))) return null
     if (typeof v === 'number' && v === 0) return 0
     if (typeof v === 'string') return limitString(v)
     if (typeof v !== 'object') return v
     if (depth > 16) { truncated = true; return null }
     if (Array.isArray(v)) {
+      if (gearPage?.has(v)) return gearPage.get(v).map(x => visit(x, inherited, cap, depth + 1))
       if (inventory.has(v)) return v.map(x => visit(x, inherited, cap, depth + 1))
-      const upgrades = upgradeLists.has(v)
-      const pageable = !craft && offset !== null && (upgradeLists.size ? upgrades : depth === 1)
+      const pageable = !craft && offset !== null && !gearLists.length && depth === 1
       const start = pageable ? offset : 0
       if (start || v.length - start > cap) truncated = true
       if (pageable && v.length > start + cap) hasMore = true
-      return v.slice(start, start + cap).map(x => visit(x, inherited, cap, depth + 1, upgrades))
+      return v.slice(start, start + cap).map(x => visit(x, inherited, cap, depth + 1))
     }
     const localSource = source(v)
     const observed = localSource && evidence.observations.filter(r => r.src === localSource || r.src.startsWith(localSource + '/'))
     const datedSource = observed?.length ? chronology(observed.map(r => r.as_of))[0] : null
     const declaredTime = Object.hasOwn(v, 'as_of') || Object.hasOwn(v, 'asOf') || Object.hasOwn(v, 'eventTime') || Object.hasOwn(v, 'savedAt')
     const at = timeOf(v) ?? (declaredTime ? null : localSource ? datedSource ?? null : inherited.as_of)
-    const src = localSource ?? inherited.src
+    const src = localSource ?? (gearGroups.has(v) ? 'ForeverLink/gear comparison' : inherited.src)
     const stamp = {src, as_of: at}
     const keys = Object.keys(v)
     let selected = keys
-    if (candidate && cap === 1) selected = keys.filter(key => upgradeFields.has(key))
-    else if (depth > 1 && keys.length > cap && !candidate && !inventory.has(v)) selected = keys.slice(0, cap)
+    if (cap === 1 && candidates.has(v)) selected = keys.filter(key => gearCandidateFields.has(key))
+    else if (depth > 1 && keys.length > cap && !inventory.has(v) && !candidates.has(v)) selected = keys.slice(0, cap)
     if (selected.length < keys.length) truncated = true
     const entries = selected.filter(k => k !== 'src' && k !== 'as_of' && k !== 'why').map(k => {
+      // Item stat maps inherit the item's stamp. A follow-up call's arguments must remain valid input.
+      if ((k === 'stats' && (v.item != null || v.id != null && v.slot != null) && object(v[k])) ||
+          (k === 'args' && v === out.history)) return [k, v[k]]
       const localTime = iso(v[k.replace(/_copper$/, '') + '_as_of'])
       return [k, visit(v[k], localTime ? {...stamp, as_of: localTime} : stamp, cap, depth + 1)]
     })
@@ -222,7 +237,51 @@ export function buildToolResult(out, evidence, offset = 0, card = null, replacer
       oversizedRecipe: {recipe, recipeId, item: product.item, src: normalized.src, as_of: plans[start].as_of},
       page: page(start + 1, 'A single complete recipe exceeds the response budget.')}))
   }
-  for (const cap of upgradeLists.size ? [64, 24, 8, 2, 1] : [64, 24, 8, 2]) {
+
+  if (gearLists.length) {
+    // Interleave equal ranks so the first page can compare multiple slots. Keep set records whole.
+    const rows = []
+    const ranks = Math.max(...gearLists.map(list => list.length))
+    for (let rank = 0; rank < ranks; rank++) {
+      for (const list of gearLists) if (rank < list.length) rows.push([list, list[rank]])
+    }
+    const requested = offset ?? 0
+    // Existing offsets skip a rank in every slot. Issued continuations can resume within a rank.
+    const start = requested >= GEAR_CONTINUATION_BASE ? Math.min(requested - GEAR_CONTINUATION_BASE, rows.length)
+      : gearLists.reduce((count, list) => count + Math.min(requested, list.length), 0)
+    const buildPage = (count, cap) => {
+      const end = start + count
+      gearPage = new Map(gearLists.map(list => [list, []]))
+      for (const [list, row] of rows.slice(start, end)) gearPage.get(list).push(row)
+      truncated = false
+      const data = withEvidence(visit(out, evidence, cap))
+      if (start || end < rows.length || truncated) data.page = {src: 'ForeverLink/response budget',
+        as_of: evidence.as_of, truncated: true, offset: requested,
+        ...(end < rows.length ? {nextOffset: GEAR_CONTINUATION_BASE + end} : {}),
+        why: end < rows.length ? 'Response capped by size. Pass nextOffset as offset for more records.' : 'Final page of gear records.'}
+      return finish(data)
+    }
+    let best
+    const remaining = rows.length - start
+    // Keep full ancillary details on small comparisons. On crowded pages, make room for
+    // at least one rank across the gear lists by trimming recipe lists and secondary details.
+    const target = Math.min(remaining, gearLists.filter(list => list.length).length)
+    for (const cap of [64, 8, 2, 1]) {
+      let low = (best?.count ?? (remaining ? 0 : -1)) + 1, high = Math.min(remaining, 256)
+      while (low <= high) {
+        const count = Math.floor((low + high) / 2)
+        const result = buildPage(count, cap)
+        if (fits(result)) {
+          best = {count, result}
+          low = count + 1
+        } else high = count - 1
+      }
+      if (best && best.count >= target) break
+    }
+    if (best) return best.result
+  }
+  for (const cap of [64, 24, 8, 2]) {
+    if (gearLists.length) break
     truncated = false
     hasMore = false
     const normalized = visit(object(out) ? out : {value: out}, evidence, cap)

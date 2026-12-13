@@ -211,8 +211,8 @@ test('Enchant effects come from the effect table, never from the enchant name', 
   const bare = read('equipment', {view: 'upgrades', perSlot: 1}, [[15, 10249, {enchant: null}], [8, 280017, {enchant: null}]])
   const options = slot => bare.enchants.unenchanted.find(row => row.slot === slot)
   assert.deepEqual(options(15).options.map(o => [o.spell, o.effect.amount, o.effectText, o.reagents.map(r => [r.item, r.count, r.name])]), [
-    [13419, 1, '+1 Agility', [[10998, 1, 'Lesser Astral Essence']]],
     [13882, 3, '+3 Agility', [[11174, 1, 'Lesser Nether Essence']]],
+    [13419, 1, '+1 Agility', [[10998, 1, 'Lesser Astral Essence']]],
   ])
   assert.deepEqual(options(8).options.map(o => [o.spell, o.effectText]), [[13637, '+4 Agility']])
   assert.equal(options(8).unverifiedOptions, 1)
@@ -225,6 +225,85 @@ test('Enchant effects come from the effect table, never from the enchant name', 
     [5, 280019, {enchant: 928}], [9, 501, {enchant: 247}]]), shipped), at + 1).structuredContent.enchants.enchanted
   assert.deepEqual(Object.fromEntries(real.map(row => [row.enchant.id, row.enchant.effectText])),
     {849: '+3 Agility', 8204: '+4 Agility', 928: '+3 All Stats', 247: 'effect unknown — check in game'})
+})
+
+test('Owned gear compares exact variants, including a lower-level piece and gear without a catalog entry', () => {
+  const id = snapshot.characters[0].id, at = live.characters[id].sections.equip.eventTime
+  const cloak = (suffixID, suffixName, agility) => ({equipLoc: 'INVTYPE_CLOAK', itemLevel: 45,
+    name: 'Fixture Cape', displayName: 'Fixture Cape ' + suffixName, suffixID, suffixName, stats: {agility, intellect: 6}})
+  const sections = {
+    equip: {eventTime: at, data: {items: [[15, 800, cloak(-1, 'of the Falcon', 10)]]}},
+    bags: {eventTime: at, data: {items: [[800, 1], [801, 1]], gear: [[800, 1, cloak(-2, 'of the Monkey', 15)],
+      [801, 1, {...cloak(-3, 'of the Eagle', 3), itemLevel: 40}]]}},
+    bank: {eventTime: at, data: {items: [[800, 1]], gear: [[800, 1, cloak(-4, 'of the Tiger', 18)]]}},
+  }
+  const input = assembleState(snapshot, projectLive({characters: {[id]: {sections}}}), db)
+  const read = (tool, args) => callTool(resolveTool(tool, args), args, input, at + 1).structuredContent
+  const {slots: [back]} = read('equipment', {view: 'upgrades', slot: 'back'})
+  assert.deepEqual(back.current[0].stats, {agility: 10, intellect: 6})
+  assert.equal(back.current[0].suffixName, 'of the Falcon')
+  assert.deepEqual(back.owned.map(row => [row.item, row.location, row.stats.agility, row.suffixName]), [
+    [800, 'bags', 15, 'of the Monkey'], [801, 'bags', 3, 'of the Eagle'], [800, 'bank', 18, 'of the Tiger'],
+  ])
+  const {equipment: [row]} = read('character', {view: 'detail', section: 'equipment'})
+  assert.equal(row.suffixID, -1)
+  assert.equal(row.suffixName, 'of the Falcon')
+  assert.deepEqual(row.stats, {agility: 10, intellect: 6})
+})
+
+test('Owned sets count distinct pieces across equipped, bags and bank and show only verified effects', () => {
+  const id = snapshot.characters[0].id, at = live.characters[id].sections.equip.eventTime
+  const sections = {
+    equip: {eventTime: at, data: {items: [[1, 901, {setID: 9991}]]}},
+    bags: {eventTime: at, data: {items: [[902, 2], [950, 1]], gear: [[950, 1, {setID: 9992, setName: 'Fixture Unknown'}]]}},
+    bank: {eventTime: at - 20, data: {items: [[901, 1], [903, 1]]}},
+  }
+  const itemSets = {9991: {name: 'Fixture Set', items: [901, 902, 903],
+    verified: true, source: 'Fixture catalog', bonuses: [[2, '+7 Agility'], [3, '+2% Hit']]},
+  9992: {name: 'Fixture Unknown', items: [950], verified: false, bonuses: [[2, '+99 Agility']]}}
+  const input = assembleState(snapshot, projectLive({characters: {[id]: {sections}}}), {...db, itemSets})
+  const {sets} = callTool('gear_upgrades', {slot: 'head'}, input, at + 1).structuredContent
+  const [known, unknown] = sets
+  assert.deepEqual([known.name, known.ownedCount, known.equippedCount], ['Fixture Set', 3, 1])
+  assert.deepEqual(known.pieces.map(row => [row.item, row.locations]), [[901, ['equipped', 'bank']], [902, ['bags']], [903, ['bank']]])
+  assert.deepEqual(known.bonuses.map(row => [row.threshold, row.effect, row.active]), [[2, '+7 Agility', false], [3, '+2% Hit', false]])
+  assert.equal(unknown.verified, false)
+  assert.equal(unknown.bonuses[0].effect, undefined)
+})
+
+test('A newer BagBrother save keeps bank stats for matching variants with their original timestamp', () => {
+  const id = snapshot.characters[0].id, at = live.characters[id].sections.equip.eventTime
+  const saved = structuredClone(snapshot)
+  delete saved.characters[0].equipment
+  saved.savedUTC['aaaa1111-BagBrother'] = new Date((at + 20) * 1000).toISOString()
+  saved.characters[0].bank = {6: [{id: 801, count: 1, suffixID: -2}, {id: 802, count: 1, suffixID: -2}]}
+  const bank = {eventTime: at, source: 'general.log', data: {items: [[801, 1], [802, 1]], gear: [
+    [801, 1, {equipLoc: 'INVTYPE_CLOAK', suffixID: -2, stats: {agility: 12}}],
+    [802, 1, {equipLoc: 'INVTYPE_CLOAK', suffixID: -3, stats: {agility: 15}}],
+  ]}}
+  const input = assembleState(saved, projectLive({characters: {[id]: {sections: {bank}}}}), db)
+  const {slots: [back]} = callTool('gear_upgrades', {slot: 'back'}, input, at + 30).structuredContent
+  assert.deepEqual(back.current, [])
+  assert.deepEqual(back.owned.map(row => [row.item, row.stats.agility, row.as_of]), [[801, 12, new Date(at * 1000).toISOString()]])
+})
+
+test('Enchant priority uses the active spec and ranks primary stats by amount', () => {
+  const id = snapshot.characters[0].id, at = live.characters[id].sections.equip.eventTime
+  const effects = [['resistance', 15], ['agility', 1], ['intellect', 6], ['agility', 3]]
+  const enchantEffects = {
+    enchants: Object.fromEntries(effects.map(([stat, amount], i) => [i + 1, {effect: {stat, amount}, text: stat, verified: true}])),
+    spells: Object.fromEntries(effects.map((row, i) => [10 + i, {enchant: i + 1, slot: 'cloak', profession: 'enchanting', learnedAt: 45 + i * 50}])),
+  }
+  const sections = {equip: {eventTime: at, data: {items: [[15, 800, {enchant: null}]]}},
+    talents: {eventTime: at, data: {active: 2, groups: [{group: 1, trees: [{points: 0}, {points: 31}, {points: 0}]},
+      {group: 2, trees: [{points: 0}, {points: 0}, {points: 31}]}]}}}
+  const options = job => gearUpgrades(null, {...db, enchantEffects}, {...snapshot,
+    characters: [{...snapshot.characters[0], job}]}, {characters: {[id]: {sections}}}, {slot: 'back'}, at + 1, id)
+    .enchants.unenchanted[0].options.map(row => row.spell)
+  assert.deepEqual(options('HUNTER'), [13, 11, 12, 10])
+  assert.deepEqual(options('DRUID'), [12, 13, 11, 10])
+  sections.talents.data.active = 1
+  assert.deepEqual(options('DRUID'), [13, 11, 12, 10])
 })
 
 test('The enchant no-inference rule lives in the server instructions, not in tool descriptions', () => {
@@ -293,11 +372,15 @@ test('A BagBrother save written after the last live equip record keeps live item
 test('A full equipment response retains all physical slots when upgrade lists hit the response budget', () => {
   const id = snapshot.characters[0].id
   const at = live.characters[id].sections.equip.eventTime
-  const equipment = Array.from({length: 19}, (_, i) => [i + 1, 600 + i, {name: 'Fixture Gear ' + i, enchant: 51}])
-  const state = {characters: {[id]: {sections: {equip: {eventTime: at, data: {items: equipment}}}}}}
+  const stats = {agility: 24, stamina: 20, intellect: 12, spirit: 7, hit_rating: 10, crit_rating: 14, armor: 200}
+  const equipment = Array.from({length: 19}, (_, i) => [i + 1, 600 + i, {name: 'Fixture Gear ' + i, enchant: 51, stats}])
   const candidates = ['Head', 'Neck', 'Shoulder', 'Chest', 'Waist', 'Legs', 'Feet', 'Wrist', 'Hands',
     'Finger', 'Trinket', 'Back', 'Main Hand', 'Off Hand', 'Ranged'].flatMap((slot, i) => Array.from({length: 10}, (_, j) =>
     [700 + 10 * i + j, ['Fixture Candidate ' + j, 3, 61, 1, 4, 0, slot, 'Fixture boss with a long tooltip source']]))
+  const owned = candidates.filter(([id]) => id % 10 === 0)
+  const state = {characters: {[id]: {sections: {equip: {eventTime: at, data: {items: equipment}},
+    bags: {eventTime: at, data: {items: owned.map(([id]) => [id, 1]),
+      gear: owned.map(([id]) => [id, 1, {itemLevel: 61, stats}])}}}}}}
   const catalog = {...db, gear: {items: Object.fromEntries(candidates)},
     names: {enchants: {51: {name: 'Fixture Enchant'}}}}
   const input = assembleState(snapshot, state, catalog)
@@ -308,21 +391,35 @@ test('A full equipment response retains all physical slots when upgrade lists hi
   assert.ok(Buffer.byteLength(wire) <= 48 * 1024)
   assert.equal(result.slots.flatMap(slot => slot.current).length, equipment.length)
   assert.equal(result.enchants.enchanted.length, equipment.length)
+  assert.ok(result.slots.flatMap(slot => slot.current).every(row => row.stats.agility === 24))
   assert.ok(result.slots.flatMap(slot => slot.current).every(row => row.name && row.enchant.name === 'Fixture Enchant'))
   const records = page => page.slots.flatMap(slot => slot.upgrades.map(row => row.item))
+  const ownedRecords = page => page.slots.flatMap(slot => slot.owned ?? []).map(row => [row.item, row.stats.agility])
   assert.ok(records(result).length > 0)
   assert.ok(result.page?.nextOffset > 0, 'budget must leave candidates for a second page')
   let page = result
   const seen = new Set(records(result))
+  const seenOwned = ownedRecords(result)
+  const sizes = [Buffer.byteLength(wire)]
   while (page.page?.nextOffset != null) {
     const offset = page.page.nextOffset
-    page = callTool('gear_upgrades', {perSlot: 10, offset}, input, at + 1).structuredContent
-    assert.ok(records(page).length > 0 && records(page).every(item => !seen.has(item)), 'continuation advances the upgrades')
+    const next = callTool('gear_upgrades', {perSlot: 10, offset}, input, at + 1)
+    const bytes = Buffer.byteLength(JSON.stringify({jsonrpc: '2.0', id: '\0'.repeat(128), result: next}))
+    assert.ok(bytes <= 48 * 1024)
+    sizes.push(bytes)
+    page = next.structuredContent
+    assert.ok(records(page).length + ownedRecords(page).length > 0, 'continuation advances the gear lists')
+    assert.ok(records(page).every(item => !seen.has(item)), 'upgrade rows are not repeated')
     assert.deepEqual(page.slots.map(slot => slot.current), result.slots.map(slot => slot.current))
     assert.ok(page.page?.nextOffset == null || page.page.nextOffset > offset)
     for (const item of records(page)) seen.add(item)
+    seenOwned.push(...ownedRecords(page))
   }
   assert.deepEqual(seen, new Set(candidates.map(([id]) => id)))
+  assert.deepEqual(seenOwned, owned.map(([id]) => [id, 24]))
+  const rankTwo = callTool('gear_upgrades', {perSlot: 10, offset: 1}, input, at + 1).structuredContent
+  assert.ok(records(rankTwo).length > 0 && records(rankTwo).every(id => id % 10 !== 0))
+  console.log('full gear response: ' + sizes.join(', ') + ' bytes (budget 49152)')
 })
 
 test('A response with clipped fields alone offers no continuation', () => {

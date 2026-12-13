@@ -237,9 +237,9 @@ end
 
 local function api(fn, ...)
   if type(fn) ~= "function" then return end
-  -- Keep nil holes in the API tuples, including GetItemInfo's bind type at position 14.
-  local ok, a, b, c, d, e, f, g, h, i, j, k, l, m, n = pcall(fn, ...)
-  if ok then return a, b, c, d, e, f, g, h, i, j, k, l, m, n end
+  -- Keep nil holes, including GetItemInfo's bind type and set ID at positions 14 and 16.
+  local ok, a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p = pcall(fn, ...)
+  if ok then return a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p end
 end
 
 local function itemIDFromLink(link)
@@ -476,28 +476,103 @@ local function containerSlots(bag)
   return GetContainerNumSlots and GetContainerNumSlots(bag) or 0
 end
 
+local ItemInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo or function() end
+local DetailedItemLevel = (C_Item and C_Item.GetDetailedItemLevelInfo) or GetDetailedItemLevelInfo
+local ItemStats = (C_Item and C_Item.GetItemStats) or GetItemStats
+local ItemSetInfo = (C_Item and C_Item.GetItemSetInfo) or GetItemSetInfo
+local RESISTANCE_STATS = { ["0"] = "armor", ["1"] = "holy_resistance", ["2"] = "fire_resistance",
+  ["3"] = "nature_resistance", ["4"] = "frost_resistance", ["5"] = "shadow_resistance", ["6"] = "arcane_resistance" }
+
+local function itemNumber(value, low, high)
+  if type(value) ~= "number" or (issecretvalue and api(issecretvalue, value)) then return end
+  if value > low and value < high then return value end
+end
+
+local function itemDetail(link, id, gearOnly)
+  local name, _, _, baseLevel, _, _, _, _, equipLoc, _, _, classID, subclass, _, _, setID = api(ItemInfo, link or id)
+  if gearOnly and (type(equipLoc) ~= "string" or not equipLoc:match("^INVTYPE_") or equipLoc == "INVTYPE_NON_EQUIP"
+      or equipLoc == "INVTYPE_BAG" or equipLoc == "INVTYPE_QUIVER" or equipLoc == "INVTYPE_AMMO") then return end
+  local detail = {
+    name = boundedText(name, 160),
+    itemLevel = itemNumber((api(DetailedItemLevel, link or id)), 0, 10000) or itemNumber(baseLevel, 0, 10000),
+  }
+  if itemNumber(setID, 0, 1e9) then
+    detail.setID = setID
+    detail.setName = boundedText((api(ItemSetInfo, setID)), 100)
+  end
+  if type(link) == "string" then
+    detail.displayName = boundedText(link:match("|h%[(.-)%]|h"), 160)
+    -- Empty enchant and gem fields are significant in the signed suffix position.
+    local suffix = tonumber(link:match("item:%d+:[^:|]*:[^:|]*:[^:|]*:[^:|]*:[^:|]*:(%-?%d+)[:|]"))
+    if suffix and suffix ~= 0 then
+      detail.suffixID = suffix
+      local base, full = boundedText((api(ItemInfo, id)), 160), detail.displayName
+      if base and full and #full > #base then
+        if full:sub(1, #base + 1) == base .. " " then
+          detail.suffixName = boundedText(full:sub(#base + 2), 80)
+        elseif full:sub(-#base) == base then
+          local prefix = full:sub(1, #full - #base)
+          if prefix:match("%s$") or prefix:sub(-3) == "的" then
+            detail.suffixName = boundedText(prefix:gsub("%s+$", ""), 80)
+          end
+        end
+      end
+    end
+    local observed = api(ItemStats, link)
+    if type(observed) == "table" then
+      local stats = {}
+      for key, value in pairs(observed) do
+        if type(key) == "string" then
+          local stat = key:match("^ITEM_MOD_([A-Z0-9_]+)_SHORT$")
+          stat = stat and stat:lower() or RESISTANCE_STATS[key:match("^RESISTANCE(%d)_NAME$")]
+          if stat and #stat <= 40 and itemNumber(value, -1e6, 1e6) and value ~= 0 then stats[stat] = value end
+        end
+      end
+      if next(stats) then detail.stats = stats end
+    end
+  end
+  detail.name = detail.name or detail.displayName
+  return detail, equipLoc, classID, subclass
+end
+
 local function containerItem(bag, slot)
   if C_Container and C_Container.GetContainerItemInfo then
     local info = C_Container.GetContainerItemInfo(bag, slot)
-    if info then return info.itemID, info.stackCount end
+    if info then return info.itemID, info.stackCount, info.hyperlink end
     return nil
   end
-  local _, count, _, _, _, _, link, _, _, id = GetContainerItemInfo(bag, slot)
-  return id or itemIDFromLink(link), count
+  local _, count, _, _, _, _, link, _, _, id = api(GetContainerItemInfo, bag, slot)
+  return id or itemIDFromLink(link), count, link
 end
 
-local function countBags(list)
-  local counts = {}
+local function countBags(list, includeGear)
+  local counts, links = {}, {}
   for _, bag in ipairs(list) do
     for slot = 1, containerSlots(bag) or 0 do
-      local id, count = containerItem(bag, slot)
+      local id, count, link = containerItem(bag, slot)
       if id then counts[id] = (counts[id] or 0) + (count or 1) end
+      if includeGear and id and type(link) == "string" and #link <= 512 then
+        local row = links[link]
+        if row then row[2] = row[2] + (count or 1) else links[link] = {id, count or 1} end
+      end
     end
   end
   local out = {}
   for id, n in pairs(counts) do out[#out + 1] = { id, n } end
   table.sort(out, function(a, b) return a[1] < b[1] end)
-  return out
+  local ordered, gear = {}, {}
+  for link in pairs(links) do ordered[#ordered + 1] = link end
+  table.sort(ordered)
+  for _, link in ipairs(ordered) do
+    local row = links[link]
+    local detail, loc = itemDetail(link, row[1], true)
+    if detail then
+      detail.equipLoc = loc
+      row[3] = detail
+      gear[#gear + 1] = row
+    end
+  end
+  return out, #gear > 0 and gear or nil
 end
 
 -- Container IDs differ by client. Forever puts a reagent bag after the four bags and keeps the bank in
@@ -524,7 +599,7 @@ local function containerLists()
 end
 
 local function collectBags()
-  local items = countBags((containerLists())) -- equipment bags include quivers and ammo pouches
+  local items, gear = countBags((containerLists()), true) -- equipment bags include quivers and ammo pouches
   local slot = INVSLOT_AMMO or 0
   local uses = api(UnitUsesAmmo, "player")
   local id = api(GetInventoryItemID, "player", slot) or itemIDFromLink(api(GetInventoryItemLink, "player", slot))
@@ -536,14 +611,15 @@ local function collectBags()
   elseif uses ~= nil then
     ammo = { usesAmmo = uses }
   end
-  return { money = GetMoney(), items = items, ammo = ammo }
+  return { money = GetMoney(), items = items, ammo = ammo, gear = gear }
 end
 
 local bankOpen -- nil until a bank frame event says otherwise
 local function collectBank()
   if bankOpen == false then return nil, "bank closed" end
   local _, list = containerLists()
-  return { items = countBags(list) }
+  local items, gear = countBags(list, true)
+  return { items = items, gear = gear }
 end
 
 local function collectLockouts()
@@ -555,8 +631,6 @@ local function collectLockouts()
   end
   return { lockouts = out }
 end
-
-local ItemInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo or function() end
 
 -- Reputation as the reputation panel shows it. Collapsed headers are reported, not expanded:
 -- expanding would change the player's UI state.
@@ -865,22 +939,6 @@ local function enchantTooltipText(slot, link)
   return result
 end
 
--- A usable item level: a positive plain number. Secret values fail the comparison and are skipped.
-local function positiveLevel(value)
-  if type(value) ~= "number" then return end
-  if issecretvalue and api(issecretvalue, value) then return end
-  local ok, good = pcall(function() return value > 0 and value < 10000 end)
-  if ok and good then return value end
-end
-
-local DetailedItemLevel = (C_Item and C_Item.GetDetailedItemLevelInfo) or GetDetailedItemLevelInfo
-
--- Prefer the effective level of this exact item; fall back to the base level GetItemInfo reports.
--- Nil while the client has not cached the item yet.
-local function equippedItemLevel(item)
-  return positiveLevel((api(DetailedItemLevel, item))) or positiveLevel((select(4, api(ItemInfo, item))))
-end
-
 local equipLevelsMissing, equipRetrying
 
 -- Equipped items by inventory slot (1 head .. 19 tabard); empty slots are left out.
@@ -892,7 +950,9 @@ local function collectEquip(durabilityOnly)
     local id = api(GetInventoryItemID, "player", slot) or itemIDFromLink(link)
     if id then
       local cur, max = api(GetInventoryItemDurability, slot)
-      local detail = { cur = cur, max = max }
+      local detail, equipLoc, classID, subclassID
+      if durabilityOnly then detail = {} else detail, equipLoc, classID, subclassID = itemDetail(link, id) end
+      detail.cur, detail.max = cur, max
       if not durabilityOnly then
         local field = type(link) == "string" and link:match("item:%d+:(%d*)[:|]")
         local enchant = field and tonumber(field)
@@ -901,17 +961,8 @@ local function collectEquip(durabilityOnly)
           detail.enchant = enchant
           detail.enchantText = enchantTooltipText(slot, link)
         end
-        local name, _, _, _, _, _, _, _, equipLoc, _, _, classID, subclassID = api(ItemInfo, link or id)
-        if type(link) == "string" then
-          -- Preserve empty enchant and gem fields when reading the signed suffix ID.
-          local suffix = tonumber(link:match("item:%d+:[^:|]*:[^:|]*:[^:|]*:[^:|]*:[^:|]*:(%-?%d+)[:|]"))
-          if suffix and suffix ~= 0 then detail.suffixID = suffix end
-          detail.displayName = boundedText(link:match("|h%[(.-)%]|h"), 160)
-        end
-        detail.name = type(name) == "string" and name or detail.displayName
         if slot == 16 or slot == 17 then detail.equipLoc = equipLoc end
         if slot == 18 and classID == 2 then detail.subclass = subclassID end
-        detail.itemLevel = equippedItemLevel(link or id)
         if not detail.itemLevel then missing = true end
       end
       out[#out + 1] = { slot, id, next(detail) and detail or nil }
@@ -940,9 +991,8 @@ local function attackPower(fn)
   if type(base) == "number" then return { base = base, pos = pos, neg = neg } end
 end
 
--- Equip effects such as "Improves your chance to hit by 1%" are not counted by
--- GetHitModifier or the hit rating APIs in Forever (checked in game, Dec 2026), so
--- read them from the equipped items' tooltips. Spell hit lines are left out.
+-- Direct physical equip effects for the legacy estimate and for inspecting the gear.
+-- The native ranged character-sheet total uses its own modifier and does not add this subtotal.
 local function equippedHitPercent()
   equipTooltip = equipTooltip or api(CreateFrame, "GameTooltip", EQUIP_TOOLTIP, UIParent, "GameTooltipTemplate")
   local tip = equipTooltip
@@ -957,7 +1007,9 @@ local function equippedHitPercent()
         local line = _G[EQUIP_TOOLTIP .. "TextLeft" .. i]
         local text = line and api(line.GetText, line)
         if type(text) == "string" and #text <= 200 and not text:find("法术", 1, true) and not text:lower():find("spell", 1, true) then
-          local n = text:match("命中几率提高%s*(%d+%.?%d*)%s*%%") or text:match("击中目标的几率提高%s*(%d+%.?%d*)%s*%%") or text:match("[Cc]hance to hit[^%d]-by%s*(%d+%.?%d*)%s*%%")
+          local zh = text:match("^装备：%s*(.+)") or text:match("^装备:%s*(.+)")
+          local n = zh and (zh:match("^命中几率提高%s*(%d+%.?%d*)%s*%%") or zh:match("击中目标的几率提高%s*(%d+%.?%d*)%s*%%"))
+            or text:match("^Equip:.*[Cc]hance to hit[^%d]-by%s*(%d+%.?%d*)%s*%%")
           if n then total = total + tonumber(n); found = true end
         end
       end
@@ -989,6 +1041,7 @@ local function collectStats()
   local data = {
     rangedAP = attackPower(UnitRangedAttackPower), meleeAP = attackPower(UnitAttackPower),
     rangedCrit = api(GetRangedCritChance), meleeCrit = api(GetCritChance), hitModifier = api(GetHitModifier),
+    rangedHitModifier = api(GetRangedHitModifier),
     rangedDamage = speed and { min = min, max = max, speed = speed } or nil,
     attackSpeed = main and { main = main, off = off } or nil,
     attributes = next(attributes) and attributes or nil, resistances = next(resistances) and resistances or nil,
@@ -1514,7 +1567,7 @@ local function collectPrices()
   local api = Auctionator and Auctionator.API and Auctionator.API.v1
   if not (api and api.GetAuctionPriceByItemID) then return nil, "Auctionator not loaded" end
   local wanted = {}
-  for _, pair in ipairs(collectBags().items) do wanted[pair[1]] = true end
+  for _, pair in ipairs((countBags((containerLists())))) do wanted[pair[1]] = true end
   for _, prof in pairs(chardb.recipes or {}) do
     for _, r in ipairs(prof.recipes or {}) do
       if r.item then wanted[r.item] = true end
@@ -2146,10 +2199,11 @@ local function capabilities()
     "GetProfessions", "GetSkillLineInfo", "C_TradeSkillUI.GetAllRecipeIDs", "C_TradeSkillUI.GetRecipeSchematic",
     "GetTradeSkillInfo", "GetCraftInfo", "C_Container.GetContainerItemInfo", "GetSavedInstanceInfo",
     "ConsoleEcho", "C_Log.LogMessage", "LoggingChat", "LoggingCombat", "issecretvalue", "Auctionator.API.v1.GetAuctionPriceByItemID",
-    "UnitRangedAttackPower", "UnitAttackPower", "GetRangedCritChance", "GetCritChance", "GetHitModifier",
+    "UnitRangedAttackPower", "UnitAttackPower", "GetRangedCritChance", "GetCritChance", "GetHitModifier", "GetRangedHitModifier",
     "UnitRangedDamage", "UnitAttackSpeed", "UnitStat", "UnitArmor", "UnitResistance", "UnitHealthMax", "UnitPowerMax", "UnitManaMax",
     "GetCombatRatingBonus", "GetInventoryItemLink", "C_Item.GetDetailedItemLevelInfo", "GetDetailedItemLevelInfo",
-    "C_Item.GetItemInfo", "GetItemInfo", "GetInventoryItemDurability", "GetRepairAllCost",
+    "C_Item.GetItemInfo", "GetItemInfo", "C_Item.GetItemStats", "GetItemStats", "C_Item.GetItemSetInfo", "GetItemSetInfo",
+    "GetInventoryItemDurability", "GetRepairAllCost",
     "UnitCreatureFamily", "GetPetHappiness", "GetPetLoyalty", "GetPetTalentPoints", "GetPetTrainingPoints",
     "C_PetInfo.GetPetHappiness", "C_PetInfo.GetPetLoyalty", "C_PetInfo.GetPetTrainingPoints",
     "HasPetSpells", "GetSpellBookItemName", "C_SpellBook.HasPetSpells", "Enum.SpellBookSpellBank.Pet", "C_Spell.GetSpellSubtext",

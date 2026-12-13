@@ -252,37 +252,43 @@ function observedDurability(data) {
     low: tracked.filter(i => i.percent < 50)} : null
 }
 
+const HIT_BOSS_NOTE = 'Apply the weapon skill penalty on raid bosses.'
+
 function hitComponents(data) {
   const hitModifier = Number.isFinite(data?.hitModifier) ? data.hitModifier : null
+  const rangedHitModifier = Number.isFinite(data?.rangedHitModifier) ? data.rangedHitModifier : null
   const rangedHitRatingBonus = Number.isFinite(data?.ratingBonus?.rangedHit) ? data.ratingBonus.rangedHit : null
-  // The two APIs do not overlap: GetHitModifier excludes hit rating, as on the game's own paper doll.
   const itemHitPercent = Number.isFinite(data?.itemHitPercent) ? data.itemHitPercent : null
-  const totalPercent = Math.round(((hitModifier ?? 0) + (rangedHitRatingBonus ?? 0) + (itemHitPercent ?? 0)) * 100) / 100
-  return {hitModifier, rangedHitRatingBonus, itemHitPercent, totalPercent}
+  // Forever's PaperDollFrame_SetHitChance adds the ranged modifier and rating conversion.
+  // Use the legacy estimate only for clients or captures without the ranged API.
+  const native = rangedHitModifier !== null
+  const parts = native ? [rangedHitModifier, rangedHitRatingBonus] : [hitModifier, rangedHitRatingBonus, itemHitPercent]
+  if (parts.every(value => value === null)) return null
+  const partial = parts.includes(null)
+  const totalPercent = Math.round(parts.reduce((sum, value) => sum + (value ?? 0), 0) * 100) / 100
+  const components = native
+    ? 'Character sheet: GetRangedHitModifier() (non-rating) + GetCombatRatingBonus(CR_HIT_RANGED). Melee and direct equip hit shown for reference.'
+    : 'Legacy estimate: GetHitModifier() (melee non-rating) + ranged rating % + direct physical equip effects. Capture ranged modifier for the sheet total.'
+  return {partial, hit: {hitModifier, rangedHitRatingBonus, itemHitPercent, totalPercent,
+    ...(native ? {rangedHitModifier} : {}), totalBasis: native ? 'forever_character_sheet' : 'legacy_estimate',
+    note: components + ' ' + (partial ? 'Available subtotal. ' : '') + HIT_BOSS_NOTE}}
 }
 
 function observedHit(data, ratingOnly = false) {
-  const hit = hitComponents(data)
-  if ((ratingOnly ? hit.rangedHitRatingBonus : hit.hitModifier) === null) return null
-  return {...hit,
-    note: hit.itemHitPercent === null
-      ? 'totalPercent = hitModifier + rangedHitRatingBonus. Gear "+X% hit" equip effects were not captured by this addon version and are missing from the total. Against raid bosses, also apply the weapon-skill penalty shown on the skill tab.'
-      : 'totalPercent = hitModifier (talents) + rangedHitRatingBonus (hit rating) + itemHitPercent (gear "+X% hit" equip effects). Against raid bosses, also apply the weapon-skill penalty shown on the skill tab.'}
+  const hit = hitComponents(data)?.hit
+  if (!hit || (ratingOnly ? hit.rangedHitRatingBonus : hit.rangedHitModifier ?? hit.hitModifier) === null) return null
+  return hit
 }
 
 function hitOnly(current, saved, confirmedAt) {
   const captures = statCaptures(current, saved, confirmedAt)
-  const caveat = 'Apply the weapon skill penalty against raid bosses; the required hit depends on the target and weapon skill.'
   for (const capture of captures) {
-    const hit = hitComponents(capture.data)
-    const missing = [hit.hitModifier, hit.rangedHitRatingBonus, hit.itemHitPercent].filter(value => value === null).length
-    if (missing === 3) continue
-    return {status: missing ? 'partial' : 'known', ...hit, src: capture.src, as_of: capture.as_of, ...capture.freshness,
-      note: 'Hit is talents + ranged hit rating bonus + gear hit effects. ' +
-        (missing ? 'Missing components are excluded from the observed subtotal. ' : '') + caveat}
+    const measured = hitComponents(capture.data)
+    if (!measured) continue
+    return {status: measured.partial ? 'partial' : 'known', ...measured.hit, src: capture.src, as_of: capture.as_of, ...capture.freshness}
   }
   return {status: 'unknown', totalPercent: null, hitModifier: null, rangedHitRatingBonus: null, itemHitPercent: null,
-    src: captures[0]?.src ?? null, as_of: captures[0]?.as_of ?? null, note: caveat}
+    src: captures[0]?.src ?? null, as_of: captures[0]?.as_of ?? null, note: HIT_BOSS_NOTE}
 }
 
 function raidReady({snapshot, live, c, char, id, args, now, base, names, db}) {
