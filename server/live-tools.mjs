@@ -158,7 +158,7 @@ export function feedStatus(live, c, now) {
     ' Get the helper installer at https://wowforeverlink.com.'}
   const hb = live.heartbeat
   const companionVersion = companionReleaseVersion(hb?.companionVersion) ?? null
-  const addonVersion = companionReleaseVersion(c?.client?.data?.version)
+  const addonVersion = loadedAddonVersion(c)
   const hbAge = age(hb?.at, now)
   const addonAge = age(lastAddonRecord(c), now)
   const captureAge = age(live.updatedAt, now)
@@ -214,8 +214,22 @@ const versionOrder = (a, b) => a.localeCompare(b, 'en', {numeric: true})
 const addonUpdates = [
   ['0.4.26', 'updated auction commodity and house observations'],
   ['0.4.28', 'Legacy talent progress and zone exploration'],
-  ['0.4.29', 'Legacy challenges, in-instance location, refreshed PvP rank, and live bag item names'],
+  ['0.4.29', 'Legacy challenges'],
+  ['0.4.30', 'in-instance location, refreshed PvP rank, and live bag item names'],
 ]
+
+// Sections only a newer addon writes. The saved hello record can predate the running addon (the helper
+// restarted and read an old SavedVariables copy), so a section written by a newer addon raises the version.
+const sectionAddonVersion = {legacy: '0.4.28', exploration: '0.4.28', legacyChallenges: '0.4.29'}
+
+export function loadedAddonVersion(c) {
+  let version = companionReleaseVersion(c?.client?.data?.version)
+  if (!version) return version
+  for (const [kind, min] of Object.entries(sectionAddonVersion)) {
+    if (c?.sections?.[kind] && versionOrder(version, min) < 0) version = min
+  }
+  return version
+}
 
 function sectionMeta(sec, now) {
   if (!sec) return null

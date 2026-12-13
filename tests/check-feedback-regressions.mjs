@@ -118,3 +118,10 @@ test('Invalid routes give valid choices without echoing the input', async () => 
   assert.match(await invalid('character_card', {view: 'overview', Fixtureprivate: true}), /"view":"overview"/)
   assert.match(await invalid('Fixtureprivate', {}), /tools\/list/)
 })
+
+test('a stale saved hello record does not hide an addon that already writes newer sections', async () => {
+  const {loadedAddonVersion} = await import('../server/live-tools.mjs')
+  assert.equal(loadedAddonVersion({client: {data: {version: '0.4.28'}}, sections: {legacyChallenges: {data: {}}}}), '0.4.29')
+  assert.equal(loadedAddonVersion({client: {data: {version: '0.4.25'}}, sections: {exploration: {data: {}}}}), '0.4.28')
+  assert.equal(loadedAddonVersion({client: {data: {version: '0.4.25'}}, sections: {}}), '0.4.25')
+})

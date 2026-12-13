@@ -3045,6 +3045,8 @@ await test('Cloud preserves addon equipment and bag names through upload and cap
     capture.updatedAt = capture.heartbeat.at = Date.now() / 1000
     capture.heartbeat.companionVersion = '0.4.28'
     capture.characters[id].client.data.version = '0.4.25'
+    // Sections only newer addons write would raise the inferred addon version.
+    for (const kind of ['legacy', 'exploration', 'legacyChallenges']) delete capture.characters[id].sections[kind]
     assert.equal((await f.put('/live', account.upload_token, capture)).status, 204)
     const status = await call('character', {view: 'status'})
     assert.equal(status.characterName, 'Hunterx')
