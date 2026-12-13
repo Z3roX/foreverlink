@@ -43,7 +43,7 @@ COMPANION_VERSION = json.loads(HELPER_RELEASE.read_text(encoding='utf-8'))['vers
 FARM_DAYS = 14
 FARM_BATCH = 1200
 COMPANION_SECTIONS = {'actionbars', 'macros', 'spellbook', 'pvp', 'achievements', 'collections'}
-OWNER_SECTIONS = {'equip', 'repair', 'stats', 'pet', 'auras', 'played', 'meta', 'auctions', 'auctionResults'} | COMPANION_SECTIONS
+OWNER_SECTIONS = {'equip', 'repair', 'stats', 'pet', 'auras', 'played', 'meta', 'auctions', 'auctionResults', 'auctionPending'} | COMPANION_SECTIONS
 # Storage seen only while its window is open: the last capture survives sessions and restarts.
 OPENED_STORAGE = ('bank', 'mail')
 

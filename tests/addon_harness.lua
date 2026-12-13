@@ -506,19 +506,33 @@ function GetNumSavedInstances() return 0 end
 local ahPrices = { [2453] = 120, [2452] = 85, [3827] = 900 }
 local owned, queries = true, 0
 local legacy = scenario == "sales-legacy"
+local soldRows = scenario == "sales" or legacy
+if soldRows then
+  ERR_AUCTION_SOLD_S = legacy and "A buyer has been found for your auction of %s." or "（已售出）%1$s。"
+  function C_Item.GetItemNameByID(id) return ({[3827] = "Potion", [2453] = "Bruiseweed"})[id] end
+end
 if legacy then
-  function GetNumAuctionItems() return owned and 1 or 0 end
-  function GetAuctionItemInfo()
+  function GetNumAuctionItems(kind) assert(kind == "owner"); return owned and 2 or 0 end
+  function GetAuctionItemInfo(kind, i)
+    assert(kind == "owner")
+    if i == 2 then
+      return "Bruiseweed", nil, 3, nil, nil, nil, nil, nil, nil, 900, 700, "PrivateBidder", nil, nil, nil, 1, 2453
+    end
     return "Potion", nil, 2, nil, nil, nil, nil, nil, nil, 1000, nil, "PrivateBidder", nil, nil, nil, 0, 3827
   end
   function GetAuctionItemTimeLeft() return 3 end
 elseif scenario == "sales" or scenario == "sales-query" then
+  Enum = {AuctionStatus = {Active = 0, Sold = 1}}
   C_AuctionHouse = {
     QueryOwnedAuctions = function() queries = queries + 1 end,
-    GetNumOwnedAuctions = function() return owned and 1 or 0 end,
-    GetOwnedAuctionInfo = function()
+    GetNumOwnedAuctions = function() return owned and (soldRows and 2 or 1) or 0 end,
+    GetOwnedAuctionInfo = function(i)
+      if i == 2 then
+        return {auctionID = 12, itemKey = {itemID = 2453}, quantity = 3, buyoutAmount = 900, bidAmount = 700,
+          status = Enum.AuctionStatus.Sold, bidder = "PrivateBidder"}
+      end
       -- This client reports the whole auction's buyout, not a unit price (arrows: 1400 for 75600 copper).
-      return {itemKey = {itemID = 3827}, quantity = 2, buyoutAmount = 1000, status = 1,
+      return {auctionID = 11, itemKey = {itemID = 3827}, quantity = 2, buyoutAmount = 1000, status = Enum.AuctionStatus.Active,
         timeLeftSeconds = 18000, bidder = "PrivateBidder"}
     end,
   }
@@ -526,18 +540,19 @@ end
 if scenario == "sales" then
   AUCTION_EXPIRED_MAIL_SUBJECT = "Auction expired: %s"
   AUCTION_REMOVED_MAIL_SUBJECT = "Auction cancelled: %1$s."
-  function GetInboxNumItems() return 5 end
+  function GetInboxNumItems() return 6 end
   function GetInboxHeaderInfo(i)
     local subject = (i == 2 or i == 3) and "Auction expired: Bruiseweed"
       or i == 5 and "Auction cancelled: Potion." or "Other subject"
     return nil, nil, i == 3 and "PrivateSender" or "Auction House", subject,
-      i == 1 and 960 or 0, 0, 30 - (now - 1796400005) / 86400, 1, false, false, false, i == 3
+      i == 1 and 960 or 0, 0, 30 - (now - 1796403611) / 86400, 1, false, false, false, i == 3
   end
   function GetInboxInvoiceInfo(i)
     if i == 1 then return "seller", "Potion", "PrivateBuyer", 1000, 1000, 10, 50, nil, nil, nil, 2 end
     if i == 4 then return "buyer", "Other item", "PrivateSeller", 200, 200 end
+    if i == 6 then return "seller_temp_invoice", "Bruiseweed", "PrivateBuyer", 700, 900, 30, 35, nil, nil, nil, 3 end
   end
-  function C_Item.GetItemInfoInstant(name) if name == "Potion" then return 3827 end end
+  function C_Item.GetItemInfoInstant(name) return ({Potion = 3827, Bruiseweed = 2453})[name] end
   function GetInboxItem(i, slot)
     if slot ~= 1 then return end
     if i == 2 or i == 3 then return "Bruiseweed", 2453, nil, 3 end
@@ -812,11 +827,29 @@ if scenario == "ah" then
   ahPrices[2452] = 80 -- rescanned at the faction house; 2453 still holds the neutral value
   visit(8670)
 end
-if scenario == "sales" or legacy then
+if soldRows then
   local event = legacy and "AUCTION_OWNED_LIST_UPDATE" or "OWNED_AUCTIONS_UPDATED"
+  for _, frame in ipairs(createdFrames) do
+    assert(not frame.events.CHAT_MSG_SAY and not frame.events.CHAT_MSG_CHANNEL, "player chat registered")
+  end
   fire("AUCTION_HOUSE_SHOW")
   fire(event); drain()
+  local listings = assert(ForeverLinkDB.last.auctions, "owned list not recorded").body
+  assert(listings:find('"item":3827', 1, true) and not listings:find('"item":2453', 1, true), "only active rows are listings")
+  local observed = assert(ForeverLinkDB.last.auctionPending, "sold owned rows not recorded").body
+  assert(observed:find('"gross":700', 1, true) and observed:find('"quantity":3', 1, true), "sold row amount or quantity missing")
+  now = now + 1
   fire(event); drain()
+  assert(ForeverLinkDB.last.auctionPending.body == observed, "repeat read changed the pending observation")
+  local message = ERR_AUCTION_SOLD_S:gsub("%%.-s", "Potion")
+  fire("CHAT_MSG_SYSTEM", "An unrelated system message")
+  fire("CHAT_MSG_SAY", message)
+  fire("CHAT_MSG_SYSTEM", message .. " trailing text")
+  assert(ForeverLinkDB.last.auctionPending.body == observed, "unrelated text created a sale")
+  fire("CHAT_MSG_SYSTEM", message)
+  local pending = ForeverLinkDB.last.auctionPending.body
+  assert(pending:find('"item":3827,"name":"Potion"', 1, true), "localized sale notice not recorded or resolved")
+  assert(not pending:find(message, 1, true) and not pending:find("PrivateBidder", 1, true), "private text saved")
   owned = false
   fire(event); drain()
   fire("AUCTION_HOUSE_CLOSED")
@@ -824,6 +857,7 @@ if scenario == "sales" or legacy then
   fire(event); drain()
   assert(queries == 0, "The auction UI already supplied the owned list")
   if not legacy then
+    now = 1796403671
     fire("MAIL_SHOW")
     fire("MAIL_INBOX_UPDATE"); drain()
     now = now + 60

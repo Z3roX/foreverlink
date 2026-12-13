@@ -76,6 +76,7 @@ else {
   // Collapsing the card when a tool result carries no card changes only the widget resource read.
   // Feedback adds one descriptor and one instructions sentence, changing only tools/list and initialize.
   // Compact selectors and the inventory view change initialize and tools/list.
-  assert.equal(hash, '86777450c5704852410feb07a780687158c24c4cdc8002034ecff23699e27b82')
+  // Economy listings help advertises pending auction sales in tools/list.
+  assert.equal(hash, '4a3f4d256d55228fa774acf34ae680783610cfc14f44e2abd1c67417f8e916e6')
   console.log('Self-host and demo status, headers and response bytes match the expected wire contract.')
 }

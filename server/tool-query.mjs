@@ -84,7 +84,7 @@ const viewHelp = {
   value: 'rank auction upgrades by gain per gold', wealth: 'for gold on hand pass focus cash. Omit focus for currencies and estimated net worth',
   income: 'read income and expenses', price: 'read the last observed item price',
   history: 'check the current or stale quote by auction house (use days: 1 for a current quote)',
-  listings: 'check own listings, mailbox outcomes and posting prices', flips: 'check vendor flips and turnover',
+  listings: 'check own listings, mailbox outcomes and posting prices. For what sold or how much auction gold is on the way, use listings', flips: 'check vendor flips and turnover',
   craft: 'for one product pass focus cost and item (exact name or ID). Omit focus for detailed reagents and profit',
   inventory: 'count one exact item across bags, bank and mail and read its latest own quote or a dated regional reference',
   farm: 'review farming income by location', dungeon: 'review dungeon runs and lockouts',

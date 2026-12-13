@@ -136,9 +136,13 @@ const sections = {
   auctions: shape({houses: dictionary(house, shape({at: number, items: list(shape({
     item: number, quantity: number, buyout: number, unitBuyout: number, timeLeft: number,
   }))}))}),
+  auctionPending: shape({notices: list(shape({item: number, name: text, at: number})),
+    owned: list(shape({item: number, name: text, quantity: number, gross: number, house: oneOf('faction', 'neutral'), seenAt: number})),
+    lots: list(shape({item: number, name: text, quantity: number, buyout: number, house: oneOf('faction', 'neutral'), at: number, lastSeenAt: number}))}),
   auctionResults: shape({items: list(shape({status: oneOf('sold', 'expired', 'cancelled'), item: number,
     name: text, quantity: number, gross: number, depositReturned: number, cut: number, net: number, depositLost: number,
-    at: number, house: oneOf('faction', 'neutral', 'house-unknown'), seenListedAt: number}))}),
+    at: number, deliveredAt: number, house: oneOf('faction', 'neutral', 'house-unknown'), seenListedAt: number})),
+    pendingDeposits: list(shape({item: number, name: text, quantity: number, gross: number, depositReturned: number, at: number}))}),
   actionbars: shape({slots: list(value => {
     const slot = actionSlot(value)
     if (slot?.type === 'macro') delete slot.name

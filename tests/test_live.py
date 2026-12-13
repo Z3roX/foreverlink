@@ -489,11 +489,25 @@ class LiveTest(unittest.TestCase):
 
     def test_mail_sales_and_expirations(self):
         c = self.state_from(as_general_log(addon_lines('sales'))).snapshot()['characters']['id-Hunterx']
-        rows = c['sections'].get('auctionResults', {}).get('data', {}).get('items', [])
+        result = c['sections']['auctionResults']['data']
+        rows = result['items']
         self.assertEqual([row['status'] for row in rows], ['sold', 'expired', 'cancelled'])
         self.assertEqual([rows[0][k] for k in ('item', 'quantity', 'gross', 'depositReturned', 'cut', 'net')],
                          [3827, 2, 1000, 10, 50, 960])
         self.assertEqual([rows[0]['house'], rows[1]['item'], rows[1]['quantity']], ['neutral', 2453, 3])
+        self.assertEqual(rows[0]['deliveredAt'], 1796403611)
+        self.assertEqual([(r['item'], r['depositReturned']) for r in result['pendingDeposits']], [(2453, 30)])
+
+    def test_pending_auction_observations_from_both_clients(self):
+        for scenario in ('sales', 'sales-legacy'):
+            with self.subTest(api=scenario):
+                c = self.state_from(as_general_log(addon_lines(scenario))).snapshot()['characters']['id-Hunterx']
+                pending = c['sections']['auctionPending']['data']
+                self.assertEqual(pending['notices'], [{'item': 3827, 'name': 'Potion', 'at': 1796400011}])
+                row, = pending['owned']
+                self.assertEqual([row[key] for key in ('item', 'gross', 'quantity', 'house', 'seenAt')],
+                                 [2453, 700, 3, 'neutral', 1796400010])
+                self.assertNotIn('PrivateBidder', json.dumps(pending))
 
     def test_mailbox_stock_from_addon(self):
         snap = self.state_from(as_general_log(addon_lines('mail'))).snapshot()
@@ -1110,12 +1124,14 @@ class LiveTest(unittest.TestCase):
             ["player"] = { ["t"] = 1796400000, ["body"] = "{\"name\":\"Hunterx\",\"realm\":\"测试\"}" },
             ["auctions"] = { ["t"] = 1796400000, ["owner"] = "Hunterx-测试", ["body"] = "{\"houses\":{}}" },
             ["auctionResults"] = { ["t"] = 1796400000, ["owner"] = "Alt-R", ["body"] = "{\"items\":[]}" },
+            ["auctionPending"] = { ["t"] = 1796400000, ["owner"] = "Alt-R", ["body"] = "{\"notices\":[]}" },
         } }''')
         st = live.State(fake_alias)
         live.apply_saved(st, sv)
         sections = st.data['characters']['id-Hunterx']['sections']
         self.assertIn('auctions', sections)
         self.assertNotIn('auctionResults', sections)
+        self.assertNotIn('auctionPending', sections)
 
     def test_alias_matches_snapshot_id_for_name_realm_keys(self):
         import hashlib

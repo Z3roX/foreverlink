@@ -1,6 +1,6 @@
 import {englishQuest, englishStanding, factionName, placeName} from './name-catalog.mjs'
 import {blockedInstance, blockedQuest, classicOrigin, foreverRaids, gateBeforeOpen, instanceInfo, raidGateFor, raidSummary} from './forever-content.mjs'
-import { characterCash, characterCurrencies, feedStatus, englishItem, itemNames, priceBook, vendorFacts } from './live-tools.mjs'
+import { characterCash, characterCurrencies, feedStatus, englishItem, itemNames, pendingAuctionSales, priceBook, vendorFacts } from './live-tools.mjs'
 import { gearUpgrades } from './gear-tools.mjs'
 import { primeQuestIndex, questAllowedFor } from './quest-tools.mjs'
 
@@ -444,14 +444,17 @@ function nextSteps(view) {
 
 export function contextQuery(snapshot, live, toolName, args = {}, now = Date.now() / 1000, db = null, gear = null) {
   const char = snapshot?.characters?.find(c => c.context && (!args.id || args.id === c.id))
-  const c = live?.characters?.[char?.id ?? args.id]
+  const id = char?.id ?? args.id ?? (toolName === 'income' ? live?.currentCharacter : undefined)
+  const c = live?.characters?.[id]
   const currencies = toolName === 'net_worth' ? characterCurrencies(c) : undefined
   const balances = currencies ? {currencies} : {}
+  const pending = toolName === 'income' ? {pendingSales: pendingAuctionSales(c, snapshot,
+    char ?? snapshot?.characters?.find(saved => saved.id === id), args, now, db)} : {}
   const feed = feedStatus(live, c, now)
   if (!char && toolName === 'attunements') {
     return {character: args.id ?? null, feed, ...attunements({ctx: {}, args, name: () => null, db, snapshot: snapshot ?? {}, now})}
   }
-  if (!char) return {character: args.id ?? null, status: 'unknown', feed, as_of: null, ...balances,
+  if (!char) return {character: id ?? null, status: 'unknown', feed, as_of: null, ...balances, ...pending,
     reason: 'This tool needs an owner character context snapshot.'}
   const view = {snapshot, ctx: char.context, char, live, c, args, now, db, gear, zh: args.lang !== 'en',
     name: makeNames(snapshot, char, c, args, db, gear), book: {}}
@@ -462,5 +465,5 @@ export function contextQuery(snapshot, live, toolName, args = {}, now = Date.now
   }
   const run = {net_worth: netWorth, income, attunements, reputation_plan: reputationPlan, next_steps: nextSteps}[toolName]
   if (!run) throw Error('Unknown context tool')
-  return {character: char.id, feed, ...run(view), ...balances}
+  return {character: char.id, feed, ...run(view), ...balances, ...pending}
 }

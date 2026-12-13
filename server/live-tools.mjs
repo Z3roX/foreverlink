@@ -546,6 +546,87 @@ const RATE_FIELD = {own_sales: 'ownSoldPerDay', market_drops: 'marketUnitsDroppe
 // Profit per day from a unit profit and a turnover estimate; null when either is unknown.
 const perDay = (unitProfit, t) => unitProfit == null || t?.salesPerDay == null ? null : Math.round(unitProfit * t.salesPerDay)
 
+const DELIVERY_DELAY = 3600
+const INVOICE_TIME_TOLERANCE = 120 // inbox expiry is itself an estimate of delivery time
+const positiveCopper = value => Number.isSafeInteger(value) && value > 0
+
+export function pendingAuctionSales(c, snapshot, snapChar, args, now, db) {
+  const capture = c?.sections?.auctionPending
+  if (!capture?.data) return null
+  const {notices = [], owned = [], lots = []} = capture.data
+  const inbox = c.sections.auctionResults?.data
+  const names = itemNames(c, snapChar, args, db, {...snapshot?.auctionItems?.itemNames,
+    ...(zh(args) ? snapshot?.auctionItems?.itemNamesZh : {})})
+  const inRange = at => Number.isFinite(at) && at >= now - 30 * DAY && at <= now
+  const itemMatches = (a, b) => {
+    if (a.item != null && b.item != null) return a.item === b.item
+    const aName = a.name || names[a.item]
+    return Boolean(aName && aName === (b.name || names[b.item]))
+  }
+
+  // Each notice and each owned row can describe one sale. Associate the two observations in time order.
+  const unpaired = notices.filter(r => r.name && inRange(r.at)).sort((a, b) => a.at - b.at)
+  const rows = owned.filter(r => r.item != null && r.quantity > 0 && inRange(r.seenAt)).sort((a, b) => a.seenAt - b.seenAt)
+    .map(row => {
+      const i = unpaired.findIndex(n => n.at <= row.seenAt + 2 && n.at >= row.seenAt - DELIVERY_DELAY && itemMatches(n, row))
+      const notice = i >= 0 ? unpaired.splice(i, 1)[0] : null
+      return {...row, name: row.name || notice?.name, saleAt: notice?.at}
+    })
+  for (const notice of unpaired) rows.push({item: notice.item, name: notice.name, saleAt: notice.at})
+
+  const matchesInvoice = (row, invoice) => itemMatches(row, invoice) &&
+    (!row.quantity || !invoice.quantity || row.quantity === invoice.quantity) &&
+    (!positiveCopper(row.gross) || !positiveCopper(invoice.gross) || row.gross === invoice.gross) &&
+    (!row.house || !invoice.house || invoice.house === unknownHouse || row.house === invoice.house)
+  const closest = (candidates, score) => candidates.reduce((best, row) => !best || score(row) < score(best) ? row : best, null)
+
+  const deposits = new Map()
+  for (const invoice of inbox?.pendingDeposits || []) {
+    if (!inRange(invoice.at) || !Number.isSafeInteger(invoice.depositReturned) || invoice.depositReturned < 0) continue
+    const candidates = rows.filter(row => !deposits.has(row) && matchesInvoice(row, invoice) && (row.saleAt != null
+      ? invoice.at >= row.saleAt && invoice.at <= row.saleAt + DELIVERY_DELAY
+      : Math.abs(invoice.at - row.seenAt) <= DELIVERY_DELAY))
+    const match = closest(candidates, row => Math.abs(invoice.at - (row.saleAt ?? row.seenAt)))
+    if (match) deposits.set(match, invoice.depositReturned)
+  }
+
+  const received = new Set()
+  for (const invoice of inbox?.items || []) {
+    if (invoice.status !== 'sold' || !Number.isFinite(invoice.at) || invoice.at > now) continue
+    const delivered = invoice.deliveredAt ?? invoice.at
+    const candidates = rows.filter(row => !received.has(row) && invoice.at >= (row.seenAt ?? row.saleAt) && matchesInvoice(row, invoice) &&
+      (row.saleAt != null ? Math.abs(delivered - row.saleAt - DELIVERY_DELAY) <= INVOICE_TIME_TOLERANCE
+        : delivered >= row.seenAt - INVOICE_TIME_TOLERANCE && delivered <= row.seenAt + DELIVERY_DELAY + INVOICE_TIME_TOLERANCE))
+    const match = closest(candidates, row => row.saleAt != null ? Math.abs(delivered - row.saleAt - DELIVERY_DELAY)
+      : INVOICE_TIME_TOLERANCE + 1 + Math.abs(delivered - row.seenAt))
+    if (match) received.add(match)
+  }
+
+  const items = rows.filter(row => !received.has(row)).sort((a, b) => (b.saleAt ?? b.seenAt) - (a.saleAt ?? a.seenAt)).map(row => {
+    const at = row.saleAt ?? row.seenAt
+    const candidates = lots.filter(lot => lot.item != null && lot.quantity > 0 && lot.at <= at && (lot.lastSeenAt ?? lot.at) >= at - 2 * DAY &&
+      itemMatches(row, lot) && (!row.quantity || row.quantity === lot.quantity) && (!row.house || row.house === lot.house))
+    // A name-only observation cannot choose between different lots, or estimate from a bid-only listing.
+    const lot = candidates.length === 1 && positiveCopper(candidates[0].buyout) ? candidates[0] : null
+    const ownedPrice = positiveCopper(row.gross)
+    const grossCopper = ownedPrice ? row.gross : lot?.buyout ?? null
+    const depositReturnedCopper = deposits.get(row) ?? null
+    const item = row.item ?? lot?.item ?? null
+    return {item, name: (zh(args) ? names[item] || row.name : englishItem(db, item, names[item], row.name)) ?? null,
+      quantity: row.quantity ?? lot?.quantity ?? null, house: row.house ?? lot?.house ?? null, grossCopper,
+      depositReturnedCopper, estimatedProceedsCopper: grossCopper == null ? null
+        : grossCopper - Math.floor(grossCopper * AH_CUT) + (depositReturnedCopper ?? 0),
+      basis: ownedPrice ? 'owned-list amount' : lot ? 'listing price' : null,
+      saleAt: iso(row.saleAt), seenAt: iso(row.seenAt), expectedMailAt: row.saleAt != null ? iso(row.saleAt + DELIVERY_DELAY) : null,
+      expectedMailBy: row.saleAt == null ? iso(row.seenAt + DELIVERY_DELAY) : null, mailMayHaveArrived: now >= at + DELIVERY_DELAY}
+  })
+  const priced = items.filter(row => row.estimatedProceedsCopper != null)
+  return {source: sectionMeta(capture, now), count: items.length, items: items.slice(0, 50),
+    unpricedCount: items.length - priced.length, unknownDepositCount: priced.filter(row => row.depositReturnedCopper == null).length,
+    estimatedProceedsCopper: priced.length || !items.length ? priced.reduce((total, row) => total + row.estimatedProceedsCopper, 0) : null,
+    notes: 'Estimates use a 5% cut and add the returned deposit when the pending invoice shows it. Totals cover priced rows only. When sale time is unknown, expect mail within about an hour of seenAt. After the estimate passes, delivery still needs an inbox observation.'}
+}
+
 function myAuctions(live, snapshot, args, now, db) {
   const [id, c] = pickCharacter(live, args, snapshot)
   const snapChar = snapshot?.characters?.find(x => x.id === id)
@@ -564,6 +645,7 @@ function myAuctions(live, snapshot, args, now, db) {
   })
   return {character: id, feed: feedStatus(live, c, now), listings,
     listingsAsOf: Object.fromEntries(Object.entries(houses).map(([house, {at}]) => [house, iso(at)])),
+    pendingSales: pendingAuctionSales(c, snapshot, snapChar, args, now, db),
     inbox: sectionMeta(c?.sections?.auctionResults, now),
     recentResults: results.slice(-50).reverse().map(r => ({...r, name: name(r.item, r.name)})),
     sellThrough: Object.values(byHouse).flatMap(house => Object.values(house).map(m => ({...m, name: name(m.item, m.name)}))),

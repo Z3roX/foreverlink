@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
 import { liveQuery } from '../server/live-tools.mjs'
+import { contextQuery } from '../server/context-tools.mjs'
+import { projectLive } from '../server/live-schema.mjs'
+import { executeTool, resolveTool, tools } from '../server/tool-query.mjs'
 
 const now = Date.UTC(2026, 11, 5, 1) / 1000
 const day = Math.floor(now / 86400)
@@ -73,6 +76,50 @@ const checks = {
     assert.deepEqual([m.listed, m.sold, m.expired, m.cancelled, m.sellThroughRate], [10, 2, 4, 2, 0.25])
     assert.deepEqual([m.medianTimeToSellSeconds, m.netCopper, m.knownDepositsLostCopper, m.marketUnitsDropped], [3600, 290, 25, 4])
     assert.equal(r.sellThrough.find(x => x.house === 'house-unknown').sellThroughRate, null)
+  },
+  pendingSales() {
+    const own = structuredClone(live)
+    const sections = own.characters['fixture-owner'].sections
+    const saved = {...snap, characters: [{...snap.characters[0], context: {}}]}
+    const iso = t => new Date(t * 1000).toISOString()
+    const sale = now - 3700
+    const seen = sale + 10
+    const observed = {item: 1, name: '矿石', quantity: 2, gross: 1000, house: 'faction', seenAt: seen}
+    const listing = {item: 2, name: 'Herb', quantity: 3, buyout: 600, house: 'faction', at: sale - 500}
+    sections.auctionPending = {eventTime: seen, source: 'general.log', data: {
+      notices: [{item: 1, name: '矿石', at: sale, message: 'PrivateText'}, {name: 'Herb', at: sale + 200}, {name: 'Unpriced', at: sale + 300}],
+      owned: [{...observed, bidder: 'PrivateBidder'}, {...observed, seenAt: seen + 60}], lots: [listing],
+    }}
+    sections.auctionResults = {data: {items: [
+      {status: 'sold', item: 1, name: '矿石', house: 'faction', quantity: 2, gross: 1000, net: 970, at: now, deliveredAt: sale - 100},
+    ], pendingDeposits: [{item: 1, name: '矿石', quantity: 2, gross: 1000, depositReturned: 20, at: seen + 15}]}}
+    const listings = () => liveQuery(saved, own, 'my_auctions', {lang: 'en'}, now)
+    const income = () => contextQuery(saved, own, 'income', {id: 'fixture-owner', lang: 'en'}, now)
+    const first = listings()
+    assert.deepEqual(income().pendingSales, first.pendingSales)
+    assert.equal(contextQuery(null, own, 'income', {lang: 'en'}, now).pendingSales.count, 4)
+    const projected = projectLive(own)
+    assert.doesNotMatch(JSON.stringify(projected), /PrivateText|PrivateBidder/)
+    for (const view of ['listings', 'income']) {
+      const args = {view, lang: 'en'}
+      assert.deepEqual(executeTool(resolveTool('economy', args), args, {snapshot: saved, live: projected}, now).pendingSales, first.pendingSales)
+    }
+    assert.match(JSON.stringify(tools.find(tool => tool.name === 'economy')), /how much auction gold is on the way/)
+    const sales = first.pendingSales
+    assert.deepEqual([sales.count, sales.estimatedProceedsCopper, sales.unpricedCount, sales.unknownDepositCount], [4, 2490, 1, 2])
+    const priced = sales.items.find(row => row.expectedMailAt === iso(sale + 3600))
+    assert.deepEqual([priced.quantity, priced.grossCopper, priced.estimatedProceedsCopper, priced.basis], [2, 1000, 970, 'owned-list amount'])
+    const ownedOnly = sales.items.find(row => row.seenAt === iso(seen + 60))
+    assert.equal(ownedOnly.expectedMailAt, null)
+    assert.equal(ownedOnly.expectedMailBy, iso(seen + 60 + 3600))
+    const listed = sales.items.find(row => row.name === 'Herb')
+    assert.deepEqual([listed.item, listed.estimatedProceedsCopper, listed.basis, listed.depositReturnedCopper], [2, 570, 'listing price', null])
+    assert.equal(first.recentResults.length, 1)
+    sections.auctionResults.data.items.push({status: 'sold', item: 1, name: '矿石', house: 'faction', quantity: 2, gross: 1000, net: 970,
+      at: now, deliveredAt: sale + 3600})
+    assert.equal(listings().pendingSales.count, 3, 'one invoice resolves one sale across both signals')
+    assert.equal(listings().recentResults.length, 2)
+    assert.equal(income().net_copper, null)
   },
   craftSellThrough() {
     assert.ok(craft().warnings.some(w => w.code === 'sell_through_unknown'))
