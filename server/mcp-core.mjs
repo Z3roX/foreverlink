@@ -3,9 +3,13 @@ import {compactView, executeTool} from './tool-query.mjs'
 import {characterCard} from './character-card.mjs'
 import {sectionFreshness} from './live-tools.mjs'
 
+const communityGuidance = "For advice, first read the player's data with ForeverLink, then use web search if available for current WoW Forever community guides and discussions (Wowhead, official forums, Reddit, NGA for Chinese players), prefer Forever over Classic-era sources, cite the sources you use, never present memory as fact, and if no source is found, say so and label the answer an unverified suggestion."
+const groundingHint = 'For advice, read ForeverLink first, then search current Forever guides if able (Wowhead, official forums, Reddit, NGA for Chinese players). Prefer Forever to Classic. Cite sources or say none found and flag advice unverified. Never present memory as fact.'
+
 export const serverInfo = {name: 'foreverlink', title: 'ForeverLink', version: '1.0.0'}
 export const instructions = [
   "For questions about the player's own current character, inventory, progress, prices or crafting costs, fetch the relevant observation before answering unless the conversation already contains sufficiently fresh evidence. Call the most specific tool and view directly. Specify the view explicitly. No preliminary character lookup is required. Use character sources only for connection or freshness diagnostics. Use character_card with view overview for a character overview, summary or card request. Use character_card with view raid for a raid readiness assessment. Report missing, incomplete or stale observations clearly. Never invent a player-specific value.",
+  communityGuidance,
   'When state is current, an older lastChangedAt means the value stayed unchanged through confirmedAt.',
   'For a single fact, use economy {"view":"wealth","focus":"cash"} for gold on hand, character {"view":"detail","section":"stats","stat":"rangedCrit"} for ranged crit (change stat for another field), and readiness {"view":"raid","focus":"hit"} for hit. For one product’s crafting cost or whether it can be crafted, use economy {"view":"craft","focus":"cost","item":"16000"} with its exact name or ID. For stock across bags, bank and mail plus a quote, use economy {"view":"inventory","item":"16000"}. Resolve ambiguous names by item ID. Use these same selectors for questions in any language.',
   'For enchants, report the effect field and never infer a stat amount from the enchant name. Before passing armory to character, ask the player for the character name and surname (name-surname). Classic addon data is advisory. Use verified Forever availability and linked Blizzard news for advice.',
@@ -19,6 +23,24 @@ export const instructions = [
 export const needsMarket = new Set(['farm_report', 'raid_ready', 'upgrade_per_gold', 'net_worth',
   'my_auctions', 'price', 'price_history', 'craft_plan', 'vendor_flips', 'reputation_plan', 'next_steps', 'inventory_lookup'])
 const pagedTools = new Set(['attunements', 'reputation_plan', 'net_worth', 'income', 'raid_combat'])
+
+// Match the resolved tool and the advice or review data actually returned on this page.
+const advisoryResults = new Map([
+  ['raid_ready', data => data.resistance_plan || data.checklist?.some(check => !['unknown', 'not_applicable'].includes(check.status))],
+  ['loadout_audit', data => data.missing?.length || data.unlearned?.length || data.lowerRank?.length],
+  ['quest_chain', data => data.next?.length],
+  ['next_steps', data => data.groups?.some(group => group.steps?.length)],
+  ['reputation_plan', data => data.factions?.some(faction => faction.quests?.length)],
+  ['craft_plan', data => data.plans?.length],
+  ['vendor_flips', data => data.buyAndVendor?.items?.length || data.buyAtNeutralAndVendor?.items?.length ||
+    data.crossHouse?.length || data.craftAndVendor?.length],
+  ['gear_upgrades', data => data.slots?.some(slot => slot.upgrades?.length)],
+  ['upgrade_per_gold', data => data.upgrades?.length],
+  ['my_combat', data => data.encounters?.length],
+  ['raid_combat', data => data.players?.length],
+  ['talents', data => data.groups?.some(group => group.trees?.length) || data.trees?.length ||
+    data.legacy?.trees?.length || data.pet?.talents?.length],
+])
 
 function capQuestText(row, field) {
   const value = row[field]
@@ -125,6 +147,9 @@ export function callTool(name, args, input, now = Date.now() / 1000, {renderCard
   const paged = pagedTools.has(name) || (name === 'character' && ['bank', 'bags', 'mail'].includes(args.section))
   const offset = paged ? null : Number.isSafeInteger(args.offset) && args.offset >= 0 ? args.offset : 0
   const card = renderCard ? characterCard(name, out, input, args.lang ?? 'en') : null
-  return buildToolResult(out, evidenceFor(name, out, input, args.id ?? input.owner, args, now), offset, card, replacer,
-    name === 'craft_plan' ? {referencePrices: input.referencePrices, now} : null)
+  const isAdvisory = advisoryResults.get(name)
+  return buildToolResult(out, evidenceFor(name, out, input, args.id ?? input.owner, args, now), offset, card, replacer, {
+    craft: name === 'craft_plan' ? {referencePrices: input.referencePrices, now} : null,
+    grounding: isAdvisory && (data => isAdvisory(data) ? groundingHint : null),
+  })
 }

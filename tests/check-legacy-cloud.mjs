@@ -78,6 +78,7 @@ else {
   // Compact selectors and the inventory view change initialize and tools/list.
   // Economy listings help advertises pending auction sales in tools/list.
   // Unchanged live section guidance updates initialize and the character status view help in tools/list.
-  assert.equal(hash, '1a3627eb00ef841319ae09076f7cc2197caec79ddeccbf7fc9dedbaf7a5bea61')
+  // Community grounding guidance changes only initialize in the self-host and demo fingerprints.
+  assert.equal(hash, '8057932d3cd6f6b4c50c33572f293eacaf6c436bc2a75d3ed00fda75e0980c07')
   console.log('Self-host and demo status, headers and response bytes match the expected wire contract.')
 }

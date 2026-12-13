@@ -301,7 +301,11 @@ test('A full equipment response retains all physical slots when upgrade lists hi
   const catalog = {...db, gear: {items: Object.fromEntries(candidates)},
     names: {enchants: {51: {name: 'Fixture Enchant'}}}}
   const input = assembleState(snapshot, state, catalog)
-  const result = callTool('gear_upgrades', {perSlot: 10}, input, at + 1).structuredContent
+  const first = callTool('gear_upgrades', {perSlot: 10}, input, at + 1)
+  const result = first.structuredContent
+  assert.ok(result.grounding)
+  const wire = JSON.stringify({jsonrpc: '2.0', id: '\0'.repeat(128), result: first})
+  assert.ok(Buffer.byteLength(wire) <= 48 * 1024)
   assert.equal(result.slots.flatMap(slot => slot.current).length, equipment.length)
   assert.equal(result.enchants.enchanted.length, equipment.length)
   assert.ok(result.slots.flatMap(slot => slot.current).every(row => row.name && row.enchant.name === 'Fixture Enchant'))

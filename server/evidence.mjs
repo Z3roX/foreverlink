@@ -116,7 +116,7 @@ export function buildCompactResult(out, replacer) {
     ...(out.demo ? {demo: true, demo_note: out.demo_note} : {})})
 }
 
-export function buildToolResult(out, evidence, offset = 0, card = null, replacer, craft = null) {
+export function buildToolResult(out, evidence, offset = 0, card = null, replacer, {craft, grounding} = {}) {
   let truncated = false
   let hasMore = false
   const encoder = new TextEncoder()
@@ -174,9 +174,18 @@ export function buildToolResult(out, evidence, offset = 0, card = null, replacer
   const withEvidence = (normalized, rows = evidence.observations) => ({...normalized,
     evidence: rows.slice(0, 24).map(r => r.as_of == null ? {...r, why: 'No recorded source timestamp'} : r)})
   // The RPC response carries structured and text representations, including text escaping.
-  const finish = data => ({content: [{type: 'text', text: JSON.stringify(data, replacer)}],
-    structuredContent: card ? {...data, card} : data})
-  const fits = result => encoder.encode(JSON.stringify(result)).byteLength + 1024 <= MAX_RESPONSE
+  const finish = data => {
+    const guidance = grounding?.(data)
+    const result = guidance ? {...data, grounding: guidance} : data
+    return {content: [{type: 'text', text: JSON.stringify(result, replacer)}],
+      structuredContent: card ? {...result, card} : result}
+  }
+  const fits = result => {
+    // Leave room for grounding on a full gear page. 832 bytes cover the RPC envelope,
+    // including a 128-character request ID escaped at up to six bytes per character.
+    const envelope = result.structuredContent.grounding ? 832 : 1024
+    return encoder.encode(JSON.stringify(result)).byteLength + envelope <= MAX_RESPONSE
+  }
   if (craft && Array.isArray(out.plans)) {
     const {plans, ...summary} = out
     const normalized = visit(summary, evidence, 64)
