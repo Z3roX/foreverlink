@@ -1,5 +1,5 @@
 import {assembleState, callTool, instructions, serverInfo} from './mcp-core.mjs'
-import {compactArgumentError, compactScalar, compactView, loadCatalog, query, resolveTool, toolNames, tools} from './tool-query.mjs'
+import {compactArgumentError, compactScalar, compactView, loadCatalog, query, resolveTool, toolNames, toolRetryHelp, toolRouteError, tools} from './tool-query.mjs'
 import {cardResources, readCardResource, returnsCharacterCard} from './character-card.mjs'
 import {iconResponse, serverIcons} from './icons.mjs'
 import {loadArmory} from './armory.mjs'
@@ -164,10 +164,10 @@ export async function dispatchMcp(m, origin, env, demo, format, {metric, saveFee
       toolNames, serverVersion: serverInfo.version, demo: Boolean(demo), save: saveFeedback, privateLabel,
     }))
     if (demo && (typeof m.params?.name !== 'string' || (args.view != null && typeof args.view !== 'string'))) {
-      return reply({error: {code: -32602, message: 'Unknown tool or view'}})
+      return reply({error: {code: -32602, message: toolRouteError(m.params?.name, args)}})
     }
     const name = resolveTool(m.params?.name, args)
-    if (!name) return reply({error: {code: -32602, message: 'Unknown tool or view'}})
+    if (!name) return reply({error: {code: -32602, message: toolRouteError(m.params?.name, args)}})
     const problem = compactArgumentError(name, args)
     if (problem) return reply({error: {code: -32602, message: problem}})
     const renderCard = !compactView(name, args) && returnsCharacterCard(m.params.name)
@@ -188,8 +188,9 @@ export async function dispatchMcp(m, origin, env, demo, format, {metric, saveFee
       if (timeoutError(error)) {
         metric?.finish('timeout')
         metric = undefined
+        return reply({error: {code: -32602, message: 'The read timed out. Retry the same tool call.'}})
       }
-      return reply({error: {code: -32602, message: 'Check snapshot, character and arguments'}})
+      return reply({error: {code: -32602, message: toolRetryHelp}})
     }
   } else if (m.method !== 'ping') return reply({error: {code: -32601, message: 'Unknown method'}})
   return reply({result})

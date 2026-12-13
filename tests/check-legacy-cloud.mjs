@@ -84,6 +84,7 @@ else {
   // Legacy/exploration routing and the Forever recipe rank instruction change only initialize.
   // The craft shopping-list recommendation changes only initialize.
   // The location routing sentence changes only initialize.
-  assert.equal(hash, '6a60060283e0bb22ed262501dc2ff9d6bc3e29841ed3a706d28246cb61272e5e')
+  // Tool-first numeric observations and the recent NPC damage guidance change only initialize.
+  assert.equal(hash, '43dacdba1de6c74ad074b53f9ff0cb4e74e5c54b5c30c82e438668348931b0aa')
   console.log('Self-host and demo status, headers and response bytes match the expected wire contract.')
 }

@@ -1,6 +1,6 @@
 import {cardHtml} from './character-card-html.mjs'
 import {equipmentLoadout} from './gear-tools.mjs'
-import {characterCash} from './live-tools.mjs'
+import {characterCash, observedCharacterName} from './live-tools.mjs'
 
 const standardUri = 'ui://foreverlink/character-card-v1.html'
 const legacyUri = 'ui://foreverlink/character-card-skybridge-v1.html'
@@ -59,7 +59,7 @@ function raidCard(out) {
 }
 
 export function characterCard(view, out, input, lang) {
-  const {snapshot, live, db, gear, owner, demo} = input
+  const {snapshot, live, db, gear, owner} = input
   const char = snapshot?.characters?.find(row => row.id === owner)
   const current = live?.characters?.[owner]
   const player = current?.sections?.player?.data
@@ -80,7 +80,7 @@ export function characterCard(view, out, input, lang) {
   const resistances = view === 'raid_ready' ? out.resistances
     : stats?.eventTime >= (current?.unavailable?.stats?.eventTime ?? 0) ? stats.data?.resistances : null
   return {
-    name: demo ? shortText(char?.name) : null,
+    name: observedCharacterName(current, char) ?? null,
     race: shortText(char?.race ?? player?.race ?? armory?.race), class: shortText(player?.class ?? char?.job ?? armory?.class),
     level: observed(player?.level ?? char?.level ?? armory?.level),
     copper, itemLevel: average === null ? null : Math.round(average * 10) / 10,

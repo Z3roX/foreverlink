@@ -23,7 +23,7 @@ import unicodedata
 import zlib
 from dataclasses import replace
 from pathlib import Path
-from combat_history import COMBAT_EVENTS, ENCOUNTERS, CombatHistory
+from combat_history import COMBAT_EVENTS, DAMAGE, ENCOUNTERS, RECENT_SECONDS, CombatHistory
 
 from character_context import character_matches, number, split_character_key
 from forever_config import (DEFAULT_CONFIG, REGIONS, bag_keys, discover, discover_live, identity, load_config,
@@ -134,27 +134,37 @@ class Tail:
             self.offset = st.st_size if self.from_end and not self.started else 0
             self.started = True
             self.ident, self.nul_at, self.nul_polls = (st.st_ino, st.st_dev), None, 0
-        f.seek(self.offset)
-        remaining = max(st.st_size - self.offset, 0)
-        data = f.read(min(remaining, 8 << 20))
-        self.has_more = remaining > len(data)
-        nul = data.find(b'\0')
-        readable = data if nul < 0 else data[:nul]
-        cut = readable.rfind(b'\n') + 1
-        if not cut and nul >= 0:
+        while True:
+            f.seek(self.offset)
+            remaining = max(st.st_size - self.offset, 0)
+            data = f.read(min(remaining, 8 << 20))
+            self.has_more = remaining > len(data)
+            nul = data.find(b'\0')
+            readable = data if nul < 0 else data[:nul]
+            cut = readable.rfind(b'\n') + 1
+            if cut or nul < 0:
+                if not cut and len(data) > MAX_LINE:
+                    self.offset += len(data)
+                    self.gaps += 1
+                else:
+                    self.offset += cut
+                break
             hole = self.offset + nul
             if self.nul_at != hole:
                 self.nul_at, self.nul_polls = hole, 0
             self.nul_polls += 1
-            if self.nul_polls >= self.NUL_PATIENCE:
-                self.offset += len(data) - len(data[nul:].lstrip(b'\0'))
-                self.gaps += 1
-                self.nul_at, self.nul_polls = None, 0
-        elif not cut and len(data) > MAX_LINE:
-            self.offset += len(data)
+            if self.nul_polls < self.NUL_PATIENCE:
+                break
+            self.offset = hole
+            chunk = data[nul:]
+            while chunk:
+                zeros = len(chunk) - len(chunk.lstrip(b'\0'))
+                self.offset += zeros
+                if zeros < len(chunk):
+                    break
+                chunk = f.read(min(max(st.st_size - self.offset, 0), 8 << 20))
             self.gaps += 1
-        else:
-            self.offset += cut
+            self.nul_at, self.nul_polls = None, 0
         start = max(0, self.offset - 256)
         f.seek(start)
         self.anchor = f.read(self.offset - start)
@@ -396,12 +406,20 @@ class State:
         if len(parts) != 2:
             return
         kind = parts[1].partition(',')[0]
-        if kind not in COMBAT_EVENTS or (kind not in ENCOUNTERS and stream not in self.combat.active):
+        encounter = kind in ENCOUNTERS or stream in self.combat.active
+        if kind not in COMBAT_EVENTS or (not encounter and (kind not in DAMAGE or not self.farm_owner or self.current != self.farm_owner)):
+            return
+        lt = line_time(line, now)
+        if not encounter and (lt is None or not now - RECENT_SECONDS < lt <= now):
             return
         f = next(csv_reader(parts[1]))
-        lt = line_time(line, now)
-        if lt and now - FARM_DAYS * 86400 <= lt <= now + 60 and self.combat.consume(f, lt, stream):
-            self.changed = True
+        if lt and now - FARM_DAYS * 86400 <= lt <= now + 60:
+            if not encounter:
+                if self.combat.record_recent_hit(f, lt, now, stream):
+                    self.touch_source('combatlog', lt)
+                    self.changed = True
+            elif self.combat.consume(f, lt, stream):
+                self.changed = True
         if kind not in ENCOUNTERS:
             return
         self.touch_source('combatlog', lt or now)
@@ -500,7 +518,7 @@ class State:
             if newest:
                 self.active_at, self.current = at, cid
             self.data['region'] = self.region_override or REGIONS.get(body.get('region')) or self.data['region']
-            body = {k: v for k, v in body.items() if k not in ('name', 'realm', 'guid')}
+            body = {k: v for k, v in body.items() if k not in ('realm', 'guid')}
             if rec['source'] != 'savedvariables':
                 if cid != self.farm_owner:
                     self.combat.mark(rec['eventTime'])
@@ -693,17 +711,22 @@ class State:
         self.changed = True
 
     def snapshot(self, include_market=True):
-        self.data['updatedAt'] = round(self.now(), 3)
+        now = self.now()
+        self.data['updatedAt'] = round(now, 3)
         self.data['currentCharacter'] = self.current
         snap = {key: value for key, value in self.data.items() if key != 'probe'}
         if self.farm_events:
             snap = {**snap, 'farm': {'id': self.farm_owner, 'events': list(self.farm_events.values())}}
         if self.combat.pending:
             snap = {**snap, 'combat': {'id': self.farm_owner, 'encounters': list(self.combat.pending.values())}}
+        if self.farm_owner and self.current == self.farm_owner and (taken := self.combat.recent_damage_taken(now)):
+            owner = snap['characters'][self.current]
+            snap['characters'] = {**snap['characters'], self.current: {**owner,
+                'sections': {**owner['sections'], 'recentDamageTaken': taken}}}
         if not include_market:
             return snap
         market = self.market_snapshot()
-        characters = self.data['characters'].copy()
+        characters = snap['characters'].copy()
         for cid, scans in market['scans'].items():
             c = characters[cid]
             characters[cid] = {**c, 'sections': {**c['sections'], **scans}}
@@ -1129,6 +1152,8 @@ def restore_checkpoint(path, scope, logs, alias, options):
             for name in combat:
                 tails.pop(name)
             state.combat.active.clear()
+            state.combat.boss_streams.clear()
+            state.combat.recent_hits.clear()
         return state, tails, checkpoint['tails'], checkpoint['savedMtime']
     except (OSError, EOFError, ValueError, KeyError, TypeError, AttributeError, zlib.error):
         return None  # Missing/invalid checkpoint or a log that was rotated, truncated or rewritten.
@@ -1276,6 +1301,7 @@ def run(game, origin, state_file, interval=0.5, once=False, *, player=None, toke
                 lines = tail.read()
                 if tail.resets != resets:
                     state.combat.active.pop(p, None)
+                    state.combat.boss_streams.pop(p, None)
                 feed(lambda line: state.feed_combat(line, p), lines)
             if outbox:
                 outbox.capture(state.farm_events, state.combat.pending)

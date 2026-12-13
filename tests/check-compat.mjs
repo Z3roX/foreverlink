@@ -120,7 +120,7 @@ test('every character view and section supplies the cached v1 widget fields', as
       const {card} = result.structuredContent
       assert.ok(card, label + ' must supply structuredContent.card')
       assert.deepEqual(card, overview.structuredContent.card, label)
-      assert.deepEqual([card.name, card.level, card.class], [null, 60, 'HUNTER'], label)
+      assert.deepEqual([card.name, card.level, card.class], [fixture.snapshot.characters[0].name ?? null, 60, 'HUNTER'], label)
       for (const key of ['race', 'itemLevel', 'copper', 'resistances', 'equipment']) assert.ok(Object.hasOwn(card, key), key)
       assert.equal(card.raid, undefined)
       assert.ok(card.resistances && !Array.isArray(card.resistances))

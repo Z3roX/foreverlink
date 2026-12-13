@@ -31,3 +31,16 @@ test('location without any capture says so instead of a bare unknown section', (
     characters: {[id]: {sections: {bags: record({items: []}, now)}}}})), now).structuredContent
   assert.equal(out.why, 'No location capture is available yet')
 })
+
+test('a saved instance location returns its name even without a map or coordinates', () => {
+  const instance = {zone: 'Fixture Depths', instance: 'Fixture Depths', instanceID: 123, instanceType: 'party'}
+  const sections = {player: record({zone: 'Fixture Forest'}, captured - 30),
+    pos: {source: 'savedvariables', eventTime: captured, data: instance}}
+  const state = assembleState(null, projectLive({currentCharacter: id, characters: {[id]: {sections}}}))
+  const args = {view: 'detail', section: 'location'}
+  const {location} = callTool(resolveTool('character', args), args, state, now).structuredContent
+  assert.deepEqual([location.location.name, location.location.zone, location.location.instanceID],
+    ['Fixture Depths', 'Fixture Depths', 123])
+  assert.equal(location.position.x, undefined)
+  assert.equal(location.position.y, undefined)
+})

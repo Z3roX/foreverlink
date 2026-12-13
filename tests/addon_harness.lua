@@ -721,6 +721,37 @@ C_TradeSkillUI = {
 }
 
 if scenario == "no-state-apis" then GetBuildInfo, IsInInstance, C_Traits = nil, nil, nil end
+local bagNameCached, bagNameReads = false, 0
+local honor, pvpRank, onHonorShow
+if scenario == "pvp-location" then
+  honor, pvpRank = 0, 6
+  function UnitPVPRank() return 0 end
+  GetPVPRankInfo = nil
+  function UnitHonor() return 0 end
+  C_MajorFactions = {GetCurrentRenownLevel = function(id) assert(id == 2800); return pvpRank end}
+  C_CurrencyInfo.GetCurrencyInfo = function(id) if id == 1792 then return {quantity = honor, maxQuantity = 75000} end end
+  function GetInstanceInfo() return "Fixture Depths", "party", 1, "Normal", 5, 0, false, 123 end
+  C_Map.GetBestMapForUnit = function() return nil end
+end
+if scenario == "feedback" then
+  -- The legacy API may give an unusable ID while the item link still identifies the slot.
+  local inventory = GetInventoryItemID
+  GetInventoryItemID = function(unit, slot) return slot == 2 and 0 or inventory(unit, slot) end
+  local container = C_Container.GetContainerItemInfo
+  C_Container.GetContainerItemInfo = function(bag, slot)
+    local row = container(bag, slot)
+    if row and row.itemID == 2453 then row.itemID = 9902453 end
+    return row
+  end
+  local itemInfo = C_Item.GetItemInfo
+  C_Item.GetItemInfo = function(item) if item ~= 9902453 then return itemInfo(item) end end
+  C_Item.GetItemNameByID = function(item)
+    if item == 9902453 then
+      bagNameReads = bagNameReads + 1
+      if bagNameCached then return "测试草药" end
+    end
+  end
+end
 -- Threat: the stub fails loudly if the addon asks about any unit pair except the player against target/boss1-4.
 local threatClock, threatUnits, threatValues, threatReads = 1000, {}, {}, {}
 if scenario == "threat" then
@@ -773,6 +804,41 @@ local function drain() while #timers > 0 do local t = table.remove(timers, 1); t
 fire("ADDON_LOADED", "ForeverLink")
 fire("PLAYER_ENTERING_WORLD")
 drain()
+if scenario == "pvp-location" then
+  assert(ForeverLinkDB.last.pos.body:find('"instance":"Fixture Depths"', 1, true), "instance lost without a map")
+  assert(not ForeverLinkDB.last.pos.body:find('"x":', 1, true), "instance coordinates were guessed")
+  assert(ForeverLinkDB.last.pvp.body:find('"rank":6', 1, true), "Forever PvP rank missing")
+  HonorFrame = {HookScript = function(_, script, callback) assert(script == "OnShow"); onHonorShow = callback end}
+  fire("ADDON_LOADED", "Blizzard_PVPUI")
+  honor = 12
+  now = now + 1
+  onHonorShow(); drain()
+  assert(ForeverLinkDB.last.pvp.body:find('"honor":12', 1, true), "honor panel did not refresh")
+  now = now + 1
+  fire("CHAT_MSG_COMBAT_HONOR_GAIN"); drain()
+  assert(ForeverLinkDB.last.pvp.t == now, "same-value honor capture time did not advance")
+  honor, pvpRank = 74, 7
+  fire("CURRENCY_DISPLAY_UPDATE", 1792); fire("MAJOR_FACTION_RENOWN_LEVEL_CHANGED", 2800); drain()
+  assert(ForeverLinkDB.last.pvp.body:find('"honor":74', 1, true), "spendable Honor currency missing")
+  assert(ForeverLinkDB.last.pvp.body:find('"rank":7', 1, true), "renown rank change missing")
+  local zone, instance = GetRealZoneText, GetInstanceInfo
+  GetRealZoneText, GetInstanceInfo = nil, nil
+  fire("ZONE_CHANGED"); drain()
+  assert(ForeverLinkDB.last["pos.unavailable"] and not ForeverLinkDB.last.pos, "missing location transition was not saved")
+  GetRealZoneText, GetInstanceInfo = zone, instance
+  fire("ZONE_CHANGED"); drain()
+  assert(ForeverLinkDB.last.pos and not ForeverLinkDB.last["pos.unavailable"], "recovered location did not replace stale unavailability")
+end
+if scenario == "feedback" then
+  assert(not ForeverLinkDB.last.bags.body:find('测试草药', 1, true), "uncached name was guessed")
+  bagNameCached = true
+  fire("GET_ITEM_INFO_RECEIVED", 9902453, true)
+  drain()
+  local reads = bagNameReads
+  fire("PLAYER_MONEY")
+  drain()
+  assert(bagNameReads == reads, "cached bag name was looked up again")
+end
 if scenario == "basic" then
   local function exploration() return ForeverLinkDB.last.exploration.body end
   assert(explorationReads == 1)

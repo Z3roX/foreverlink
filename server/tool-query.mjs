@@ -1,10 +1,10 @@
 import {factionName, placeName} from './name-catalog.mjs'
 import {classicOrigin, guardForever} from './forever-content.mjs'
 import {relevantNews} from './forever-news.mjs'
-import {liveTools, liveToolNames, liveQuery, defaultCharacter, characterCashObservation, characterCurrencies, characterState, englishItem, feedStatus, hearthstoneObservation, locationObservation, travelObservations, inventoryCapture, inventoryStamp, itemNames, mailboxCapture, priceHistoryPointer, sectionFreshness, MAIL_UNREAD} from './live-tools.mjs'
-import {inventoryLookup, selectedStat} from './compact-reads.mjs'
+import {liveTools, liveToolNames, liveQuery, defaultCharacter, characterCashObservation, characterCurrencies, characterState, feedStatus, hearthstoneObservation, locationObservation, travelObservations, inventoryCapture, inventoryStamp, mailboxCapture, observedCharacterName, priceHistoryPointer, sectionFreshness, MAIL_UNREAD} from './live-tools.mjs'
+import {inventoryLookup, inventoryNames, selectedStat} from './compact-reads.mjs'
 import {questTools, questChain} from './quest-tools.mjs'
-import {equipmentLoadout, gearTools, gearUpgrades, upgradePerGold} from './gear-tools.mjs'
+import {equipmentLoadout, gearTools, gearUpgrades, missingEquipment, upgradePerGold} from './gear-tools.mjs'
 import {contextTools, contextToolNames, contextQuery} from './context-tools.mjs'
 import {farmTool, farmReport} from './farm-tools.mjs'
 import {companionNames, companionQuery, companionTools} from './companion-tools.mjs'
@@ -177,7 +177,7 @@ export function compactArgumentError(name, args) {
   const extra = Object.keys(args).filter(key => !allowed.includes(key))
   if (extra.length) {
     const example = extra.includes('item') ? 'inventory' : kind
-    return `Unsupported argument for ${kind}: ${extra.join(', ')}. ` + correction(example)
+    return `Unsupported argument for ${kind}. Allowed arguments: ${allowed.join(', ')}. ` + correction(example)
   }
   if ((kind === 'inventory' || kind === 'cost') &&
       !(Number.isSafeInteger(args.item) && args.item > 0) &&
@@ -195,6 +195,7 @@ export function compactArgumentError(name, args) {
 }
 
 export function resolveTool(name, args) {
+  if (typeof name !== 'string') return null
   if (name === feedbackName) return name
   if (name === cardTool.name) {
     if (typeof args.view !== 'string' || !Object.hasOwn(cardViews, args.view) ||
@@ -206,6 +207,18 @@ export function resolveTool(name, args) {
   if (byName.has(name)) return name
   return group ? Object.values(group.views)[0] : null
 }
+
+export function toolRouteError(name, args) {
+  if (name === cardTool.name && typeof args.view === 'string' && Object.hasOwn(cardViews, args.view)) {
+    return `Unknown tool or view arguments. Retry character_card ${JSON.stringify({view: args.view})}. ` +
+      `Allowed arguments: ${Object.keys(cardDescriptor.inputSchema.properties).join(', ')}.`
+  }
+  const views = name === cardTool.name ? cardViews : typeof name === 'string' && Object.hasOwn(groups, name) ? groups[name].views : null
+  return views ? `Unknown tool or view. Valid views for ${name}: ${Object.keys(views).join(', ')}.`
+    : 'Unknown tool or view. Use tools/list to choose a tool and one of its listed views.'
+}
+
+export const toolRetryHelp = 'Check the arguments in tools/list. For your connected character, omit id. Use character with view sources to verify what is available.'
 
 export function metricRoute(name, args, resolved = resolveTool(name, args)) {
   if (typeof name !== 'string' || (!toolNames.includes(name) && !byName.has(name))) return {tool: 'unknown', view: '-'}
@@ -264,12 +277,9 @@ function inventoryDetail(kind, snapshot, cached, liveChar, args, now, db,
   const held = mail ? capture.items : capture.counts
   const count = held.size
   const end = Math.min(offset + 24, count)
-  const catalog = snapshot?.auctionItems
-  const zh = args.lang === 'zh'
-  const names = itemNames(liveChar, cached, args, db, {...catalog?.itemNames, ...(zh ? catalog?.itemNamesZh : {})})
+  const names = inventoryNames(snapshot, cached, liveChar, db, args.lang)
   const items = [...held.keys()].sort((a, b) => a - b).slice(offset, end).map(id => {
-    const name = zh ? db?.items?.[id]?.zn || catalog?.itemNamesZh?.[id] || names[id] || db?.items?.[id]?.n || db?.names?.items?.[id]
-      : englishItem(db, id, names[id], catalog?.itemNamesZh?.[id])
+    const name = names.name(id)
     // Keep a full page within the response budget even for long, escaped item names.
     return {id, name: typeof name === 'string' ? Array.from(name.slice(0, 200)).slice(0, 100).join('') : null,
       ...(mail ? mailItem(held.get(id)) : {count: held.get(id)})}
@@ -347,8 +357,9 @@ function queryTool(name, args, input, now, reference = null) {
     if (field === 'travel') return travel ? {id, travel}
       : {id, status: 'unknown', value: null, why: 'No travel capture is available'}
     const state = characterState(live, id, now, args.includeLoadout === true, args.lang === 'en' ? {db, snapshot: d} : null)
-    if (!cached && !state) return {id: id ?? null, status: 'unknown', value: null, why: 'No character capture is available'}
     const eq = equipmentLoadout(gear, db, d, cached, liveChar, args.lang)
+    if (field === 'equipment' && !eq) return {id: id ?? null, status: 'unknown', value: null, why: missingEquipment(liveChar)}
+    if (!cached && !state) return {id: id ?? null, status: 'unknown', value: null, why: 'No character capture is available'}
     if (state?.equip?.items) {
       state.equip.items = equipmentLoadout(gear, db, d, cached, liveChar, args.lang, true).items
     }
@@ -378,14 +389,19 @@ function queryTool(name, args, input, now, reference = null) {
   if (name === 'upgrade_per_gold') return upgradePerGold(gear, db, d, live, args, now, id)
   if (name === 'quest_chain') return questChain(db, d, live, args, now, id)
   if (liveToolNames.has(name)) return liveQuery(d, live, name, args, now, db, reference)
-  if (!d) return {status: 'unknown', value: null, why: 'No snapshot has been observed'}
   if (name === 'summary') {
-    const out = query(d, name, args)
-    return {...out, characters: out.characters.map(char => {
-      const currencies = characterCurrencies(live?.characters?.[char.id])
-      return currencies ? {...char, currencies} : char
-    })}
+    const current = live?.characters?.[id]
+    const player = current?.sections?.player?.data
+    if (d || player) {
+      const out = d ? query(d, name, args) : {characters: [{id, job: player.class, level: player.level, copper: player.money}]}
+      const characterName = observedCharacterName(current, d?.characters?.find(char => char.id === id))
+      return {...out, characters: out.characters.map(char => {
+        const currencies = characterCurrencies(live?.characters?.[char.id])
+        return {...char, ...(currencies ? {currencies} : {}), ...(char.id === id && characterName ? {name: characterName} : {})}
+      })}
+    }
   }
+  if (!d) return {status: 'unknown', value: null, why: 'No snapshot has been observed'}
   if (name === 'price') return priceNow(d, live, args, now, db, reference)
   return query(d, name, args)
 }

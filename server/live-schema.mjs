@@ -4,6 +4,8 @@ const record = value => value !== null && typeof value === 'object' && !Array.is
 const number = value => Number.isFinite(value) ? value : undefined
 const text = value => typeof value === 'string' && !/^Player-\d+-[0-9a-f]+$/i.test(value) ? value : undefined
 const boolean = value => typeof value === 'boolean' ? value : undefined
+export const playerName = value => text(value) && value.length <= 128 && !/[\p{Cc}\p{Cf}|]/u.test(value) &&
+  Array.from(value.trim()).length <= 64 ? value.trim() || undefined : undefined
 const oneOf = (...values) => value => values.includes(value) ? value : undefined
 const nullable = project => value => value === null ? null : project(value)
 const list = project => value => Array.isArray(value) ? value.map(project).filter(row => row !== undefined) : undefined
@@ -53,6 +55,8 @@ const equipDetail = shape({...itemDetail, cur: number, max: number, enchant: num
 const inventoryGear = list(tuple(3, positiveNumber, positiveNumber, shape(itemDetail)))
 const equipment = shape({items: list(tuple(2, number, number, equipDetail))})
 const stack = tuple(2, number, number)
+const bagItemNames = dictionary(key => /^[1-9]\d{0,15}$/.test(key),
+  value => text(value) && value.length <= 200 && Array.from(value).length <= 100 ? value : undefined)
 const attackPower = shape({base: number, pos: number, neg: number})
 const spell = shape({id: number, name: text, rank: number})
 const macroSpell = shape({id: number, rank: number})
@@ -94,15 +98,20 @@ const mailRow = value => {
 }
 const actionSlot = shape({slot: number, type: oneOf('spell', 'item', 'macro'), id: number, name: text})
 const sections = {
-  player: shape({class: text, race: text, faction: text, region: number, level: number, money: number,
+  player: shape({name: playerName, class: text, race: text, faction: text, region: number, level: number, money: number,
     zone: text, subzone: text, xp: number, xpMax: number,
     instance: shape({name: text, type: text, difficultyID: number, difficulty: text, instanceID: number})}),
   pos: shape({mapID: number, map: text, x: number, y: number, instance: text, instanceType: text, instanceID: number,
     localMap: text, zone: text, subzone: text}),
+  recentDamageTaken: shape({rows: value => Array.isArray(value) ? value.slice(0, 12).flatMap(row => {
+    const hit = shape({npc: playerName, spell: playerName, total: positive, hits: positive, lastAt: positiveNumber})(row)
+    return hit && Object.keys(hit).length === 5 ? [hit] : []
+  }) : undefined}),
   quests: shape({count: number, quests: list(shape({id: number, title: text, level: number, zone: text,
     complete: boolean, failed: boolean, readyForTurnIn: boolean, objectives: list(objective), objectiveSummary: text}))}),
   skills: shape({skills: list(shape({name: text, rank: number, max: number, skillLine: number, bonus: number, kind: text}))}),
-  bags: shape({money: number, items: list(stack), gear: inventoryGear, ammo: shape({id: number, count: number, usesAmmo: boolean})}),
+  bags: shape({money: number, items: list(stack), gear: inventoryGear, itemNames: bagItemNames,
+    ammo: shape({id: number, count: number, usesAmmo: boolean})}),
   bank: shape({items: list(stack), gear: inventoryGear}),
   mail: shape({shown: whole, total: whole, unresolved: whole, mails: list(mailRow)}),
   lockouts: shape({lockouts: list(shape({name: text, resetIn: number, difficulty: text, raid: boolean, bosses: number, killed: number}))}),

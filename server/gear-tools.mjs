@@ -133,25 +133,37 @@ function bisRank(gear, job, slot, itemId) {
   return Object.keys(out).length ? out : null
 }
 
-// Equipped items: live ForeverLink equip section when newer than the BagBrother snapshot.
+// Compare the newest usable addon record with the BagBrother equipment list.
 function equipped(snapChar, liveChar, snapshot, liveOnly) {
-  const sec = liveChar?.sections?.equip
+  const live = liveChar?.sections?.equip
+  const saved = !liveOnly && snapChar?.readiness?.equip
+  const useSaved = Array.isArray(saved?.data?.items) &&
+    (!Array.isArray(live?.data?.items) || saved.eventTime > (live.eventTime ?? 0))
+  const sec = useSaved ? saved : live
+  const bagBrother = !liveOnly && snapChar?.equipment?.length ? snapChar.equipment : null
   const savedKey = snapChar?.id ? snapChar.id.split('-')[0] + '-BagBrother' : null
   const savedAt = Date.parse(snapshot?.savedUTC?.[savedKey]) / 1000 || 0
   const liveItems = Array.isArray(sec?.data?.items) ? sec.data.items.map(([slot, id, capture]) => {
     const detail = typeof capture === 'number' ? {itemLevel: capture} : capture ?? {}
     return {...detail, slot, id, ...(!detail.enchantUnknown ? {enchant: detail.enchant || null} : {})}
   }) : null
-  if (liveItems && (liveOnly || (sec.eventTime || 0) >= savedAt)) {
-    const from = sec.source === 'savedvariables' ? 'ForeverLink saved equipment' : 'ForeverLink live equipment'
-    const src = (sec.source || 'ForeverLink') + '/equip'
+  if (liveItems && (!bagBrother || (sec.eventTime || 0) >= savedAt)) {
+    const from = useSaved || sec.source === 'savedvariables' ? 'ForeverLink saved equipment' : 'ForeverLink live equipment'
+    const src = useSaved ? 'Owner snapshot/ForeverLink/equip' : (sec.source || 'ForeverLink') + '/equip'
     const at = sec.eventTime ? new Date(sec.eventTime * 1000).toISOString() : null
     return {items: liveItems, from, src, at}
   }
-  if (!liveOnly && snapChar?.equipment) return {items: withLiveDetail(snapChar.equipment, liveItems), from: 'BagBrother saved equipment',
+  if (bagBrother) return {items: withLiveDetail(bagBrother, liveItems), from: 'BagBrother saved equipment',
     src: 'SavedVariables:BagBrother', at: snapshot?.savedUTC?.[savedKey] ?? null,
     note: 'Saved at /reload, logout or exit; items swapped since then are not shown.'}
   return null
+}
+
+export function missingEquipment(liveChar) {
+  const reason = liveChar?.unavailable?.equip ? 'The addon reported equipment collection was unavailable.'
+    : 'No equipment has been captured.'
+  return `Gear data is unavailable. ${reason} Log in to this character with ForeverLink enabled, run /reload and then /flk sync, ` +
+    'and check character sources for an equip timestamp and a reporting helper. If collection remains unavailable, update the addon and helper.'
 }
 
 // BagBrother saves a bare item link: no item level, name or equip location. It usually saves at logout, shortly
@@ -316,7 +328,7 @@ export function gearUpgrades(gear, db, snapshot, live, args = {}, now = Date.now
   const zh = args.lang !== 'en'
   const lang = zh ? 'zh' : 'en'
   const eq = equipmentLoadout(gear, db, snapshot, snapChar, liveChar, lang)
-  const noGear = {status: 'unknown', reason: 'Gear data is unavailable: no equipment is recorded for this character yet. /reload once in game so it is saved.'}
+  const noGear = {status: 'unknown', reason: missingEquipment(liveChar)}
   const name = (itemId, captured) => itemName(gear, db, snapshot, snapChar, itemId, lang, captured)
   const wantSlots = args.slot ? (SLOT_ARG[args.slot] || [args.slot]) : null
   const considerOwned = !listings && rewardQuests === null
@@ -330,8 +342,7 @@ export function gearUpgrades(gear, db, snapshot, live, args = {}, now = Date.now
     const slots = Object.keys(SLOT_ZH).filter(g => (!wantSlots || wantSlots.includes(g)) && ownedBySlot[g])
       .map(g => ({slot: zh ? SLOT_ZH[g] : g, current: [], ...ownedInSlot(g)}))
     if (slots.length || sets.length) return {character: id, ...noGear, slots, ...(sets.length ? {sets} : {}), sources: inventorySources}
-    return gear?.items ? {character: id, status: 'unknown',
-      reason: 'No equipment recorded for this character yet. /reload once so BagBrother or ForeverLink saves it.'} : noGear
+    return gear?.items ? {character: id, ...noGear} : noGear
   }
   const eqItems = wantSlots ? eq.items.filter(row => wantSlots.includes(INV[row.slot])) : eq.items
   const enchants = listings ? null : {

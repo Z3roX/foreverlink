@@ -107,6 +107,13 @@ def positive(value):
     return value if type(value) is int and value > 0 else DROP
 
 
+def bag_item_names(value):
+    if not isinstance(value, dict):
+        return DROP
+    return {key: name for key, name in value.items() if re.fullmatch(r'[1-9][0-9]{0,15}', key)
+            and isinstance(name, str) and 0 < len(name) <= 100}
+
+
 def mail_row(value):
     """One inbox letter: stock only. A sender name survives only for the account's own characters."""
     row = project(value, {'kind': choice(*MAIL_KINDS), 'money': positive, 'cod': positive, 'returned': bool,
@@ -128,15 +135,18 @@ def action_slot(value):
 
 
 SECTIONS = {
-    'player': fields(numbers='region level money xp xpMax', strings='class race faction zone subzone', instance=INSTANCE),
+    'player': fields(numbers='region level money xp xpMax', strings='class race faction zone subzone', instance=INSTANCE,
+                     name=lambda v: v if isinstance(v, str) and 0 < len(v) <= 64 and not re.search(r'[\x00-\x1f\x7f|]', v) else DROP),
     'pos': fields(numbers='mapID x y instanceID', strings='map instance instanceType localMap zone subzone'),
+    'recentDamageTaken': fields(rows=[fields(strings='npc spell', numbers='lastAt', total=positive, hits=positive)]),
     'quests': fields(numbers='count', quests=[
         fields(numbers='id level', strings='title zone objectiveSummary', flags='complete failed readyForTurnIn',
                objectives=[fields(numbers='have need', strings='objectiveText', flags='done',
                                   type=choice('monster', 'item', 'object', 'event', 'log', 'spell', 'player',
                                               'money', 'progressbar', 'reputation'))])]),
     'skills': fields(skills=[fields(numbers='rank max bonus skillLine', strings='name kind')]),
-    'bags': fields(numbers='money', items=[PAIR], gear=[(*PAIR, ITEM_DETAIL)], ammo=fields(numbers='id count', flags='usesAmmo')),
+    'bags': fields(numbers='money', items=[PAIR], gear=[(*PAIR, ITEM_DETAIL)], itemNames=bag_item_names,
+                   ammo=fields(numbers='id count', flags='usesAmmo')),
     'bank': fields(items=[PAIR], gear=[(*PAIR, ITEM_DETAIL)]),
     'mail': fields(shown=whole, total=whole, unresolved=whole, mails=[mail_row]),
     'lockouts': fields(lockouts=[fields(numbers='resetIn bosses killed', strings='name difficulty', flags='raid')]),
@@ -287,6 +297,9 @@ def project_upload(state):
                                 sources=fields(**dict.fromkeys(('general.log', 'combatlog'), SOURCE_STATS))))
     out['characters'] = {cid: character(value) for cid, value in state.get('characters', {}).items()
                          if isinstance(value, dict)}
+    for cid, row in out['characters'].items():
+        if cid != out.get('currentCharacter'):
+            row.get('sections', {}).get('player', {}).get('data', {}).pop('name', None)
     for kind, key, schema in (('farm', 'events', FARM), ('combat', 'encounters', COMBAT)):
         batch = state.get(kind)
         if isinstance(batch, dict) and isinstance(batch.get(key), list) and isinstance(batch.get('id'), str):

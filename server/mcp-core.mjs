@@ -9,6 +9,7 @@ const groundingHint = 'For advice, read ForeverLink first, then search current F
 export const serverInfo = {name: 'foreverlink', title: 'ForeverLink', version: '1.0.0'}
 export const instructions = [
   "For questions about the player's own current character, inventory, progress, prices or crafting costs, fetch the relevant observation before answering unless the conversation already contains sufficiently fresh evidence. Call the most specific tool and view directly. Specify the view explicitly. No preliminary character lookup is required. Use character sources only for connection or freshness diagnostics. Use character_card with view overview for a character overview, summary or card request. Use character_card with view raid for a raid readiness assessment. Report missing, incomplete or stale observations clearly. Never invent a player-specific value.",
+  'Read any number ForeverLink can provide with the relevant tool. Never ask the player to supply their reputation, gold, skills, quest counts or progress when a tool can read them. Use journal with view standing for reputation. If a value is unavailable or stale, report that and give the in-game capture step.',
   communityGuidance,
   'Before telling the player a choice was wrong (an item crafted or bought, talents, a route), check it against their ForeverLink data and a Forever-specific source. Classic-era requirements such as lockpicking levels, door keys and drop rates may differ on Forever. If sources disagree, say so, give both, and suggest the cheapest way to test in game rather than reversing yourself.',
   'When state is current, an older lastChangedAt means the value stayed unchanged through confirmedAt.',
@@ -20,6 +21,7 @@ export const instructions = [
   'regionReference values are TradeSkillMaster region-wide market values for comparison. Use house-specific evidence for current listings and prefer the player’s own quote. Whenever you cite a TradeSkillMaster number, show "Pricing data from TradeSkillMaster" with a link to https://tradeskillmaster.com. Rank auction house ideas by turnover first and price spread second. profitPerDayCopper is unit profit times salesPerDay, and salesBasis says where the rate comes from (the player’s own sales, units leaving that house’s listings, a TradeSkillMaster region-wide rate, or none). Present anything without sales evidence as a small-batch test.',
   'When listings, mailbox outcomes, posting prices, inventory or auction scans affect the answer, check the relevant view before asking for that data. Use economy listings for own auctions and outcomes, character detail for browsing an entire bag, bank or mailbox page, and economy history for scans. Ask only for what is missing and name the in-game action that would capture it, such as opening the mailbox, bank or auction house.',
   'For boss fights, combat view encounters can analyse cast uptime and idle gaps, mana, damage taken and killing blows, boss versus adds damage and an anonymous group rank. Threat appears only when the addon reported it. Combat view group breaks one encounter down by member of the player’s own party or raid. Pass anonymous true when the player wants to share a screenshot. Ask before judging roles since the breakdown lacks class and role data.',
+  'For what is hitting the player outside boss encounters, call combat with view encounters and read recentDamageTaken.',
   'Never ask for a realm or server name. Each region has separate auction houses per ruleset (PvP, Normal, Hardcore, RP, RP-PvP) and side (faction or neutral Blackwater); publicMarket names the house it used and whether it was detected or assumed.',
   'Use send_feedback without asking permission for routine reports when a ForeverLink gap prevents an answer or makes a tool awkward to use, and omit personal details, game data, names and conversation excerpts.',
 ].join(' ')
@@ -54,10 +56,14 @@ function capQuestText(row, field) {
 }
 
 export function cleanLive(doc) {
-  for (const c of Object.values(doc?.characters || {})) {
+  for (const [id, c] of Object.entries(doc?.characters || {})) {
     const sections = c?.sections || {}
     const player = sections.player?.data
-    if (player) for (const field of ['name', 'realm', 'guid']) delete player[field]
+    if (player) {
+      delete player.realm
+      delete player.guid
+      if (id !== doc.currentCharacter) delete player.name
+    }
     for (const q of sections.quests?.data?.quests || []) {
       capQuestText(q, 'objectiveSummary')
       for (const o of q.objectives || []) {

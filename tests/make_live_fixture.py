@@ -12,4 +12,6 @@ for line in addon_lines(sys.argv[2] if len(sys.argv) > 2 else 'basic'):
     st.feed_general(line)
 snap = st.snapshot()
 snap['heartbeat'] = {'at': now, 'gameRunning': True}
+if '--upload' in sys.argv[3:]:
+    snap = live.project_upload(snap)
 Path(sys.argv[1]).write_text(json.dumps(snap))

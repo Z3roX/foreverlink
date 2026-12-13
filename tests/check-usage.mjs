@@ -87,15 +87,19 @@ test('call metrics resolve routes and omit arguments and results, while a failed
   const tasks = []
   const write = row => { rows.push(row); throw Error('synthetic write failure') }
   const message = request('character', {view: 'detail', item: 'synthetic input'})
-  const dispatch = (rpc, callTool) => dispatchMcp(rpc, 'https://fixture.example', live(callTool), undefined, undefined, {
-    metric: startMetric(rpc.params.name, rpc.params.arguments, 'claude', write, pending => tasks.push(pending)),
-  })
+  const dispatch = (rpc, callTool, pullExpired = false) => {
+    const metric = startMetric(rpc.params.name, rpc.params.arguments, 'claude', write, pending => tasks.push(pending))
+    if (pullExpired) metric.timedOut()
+    return dispatchMcp(rpc, 'https://fixture.example', live(callTool), undefined, undefined, {metric})
+  }
   assert.deepEqual((await (await dispatch(message, () => result)).json()).result, result)
+  assert.deepEqual((await (await dispatch(message, () => result, true)).json()).result, result)
   assert.equal((await (await dispatch(message, () => { throw new DOMException('fixture', 'TimeoutError') })).json()).error.code, -32602)
   assert.equal((await (await dispatch(request('synthetic name', {view: 'synthetic view'}), () => result)).json()).error.code, -32602)
   await Promise.all(tasks)
   assert.deepEqual(rows.map(({outcome, tool, view, resultBytes}) => [outcome, tool, view, resultBytes]), [
     ['ok', 'character', 'detail', Buffer.byteLength(JSON.stringify(result))],
+    ['timeout', 'character', 'detail', Buffer.byteLength(JSON.stringify(result))],
     ['timeout', 'character', 'detail', 0], ['-32602', 'unknown', '-', 0],
   ])
   assert.doesNotMatch(JSON.stringify(rows), /synthetic/)

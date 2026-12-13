@@ -36,6 +36,10 @@ NAME_BYTES = 60          # UTF-8 bytes kept per ability name, so the packed reco
 TOP_CASTS = 12
 TOP_TAKEN = 8
 MAX_KILLED_BY = 3
+RECENT_SECONDS = 600
+RECENT_BUCKET = 30
+RECENT_ROWS_PER_BUCKET = 24
+RECENT_TOP = 12
 
 
 def damage_amount(row):
@@ -218,11 +222,15 @@ class CombatHistory:
         self.times = []
         self.identity = []
         self.active = {}
+        self.boss_streams = {}
+        self.recent_hits = {}
         self.pending = {}
         self.threat = []  # addon threat summaries waiting for their combat-log encounter
 
     def checkpoint(self):
         return {'times': self.times, 'identity': self.identity, 'pending': self.pending, 'threat': self.threat,
+                'recentHits': self.recent_hits,
+                'bossStreams': {stream.name: row for stream, row in self.boss_streams.items() if stream is not None},
                 'active': {stream.name: {**encounter, 'abilities': list(encounter['abilities'].values())}
                            for stream, encounter in self.active.items()}}
 
@@ -231,6 +239,8 @@ class CombatHistory:
         self.identity = [tuple(mark) for mark in checkpoint['identity']]
         self.pending = checkpoint['pending']
         self.threat = checkpoint.get('threat', [])
+        self.recent_hits = {int(at): row for at, row in checkpoint.get('recentHits', {}).items()}
+        self.boss_streams = {streams[name]: row for name, row in checkpoint.get('bossStreams', {}).items() if name in streams}
         self.active = {
             # Checkpoints from before the derived metrics start those metrics empty.
             streams[name]: {**fresh_metrics(encounter['start']), **encounter,
@@ -254,6 +264,58 @@ class CombatHistory:
         self.times.clear()
         self.identity.clear()
         self.active.clear()
+        self.boss_streams.clear()
+        self.recent_hits.clear()
+
+    def prune_recent_hits(self, now):
+        for bucket in list(self.recent_hits):
+            if bucket + RECENT_BUCKET <= now - RECENT_SECONDS:
+                del self.recent_hits[bucket]
+
+    def record_recent_hit(self, row, at, now, stream):
+        if not now - RECENT_SECONDS < at <= now or len(row) < prefix_length(row[0]) + 1:
+            return False
+        boss = self.boss_streams.get(stream)
+        if boss and at - boss[1] <= MAX_WINDOW:
+            return False
+        identity = bisect_right(self.times, at) - 1
+        if identity < 0 or row[5] != self.identity[identity][0]:
+            return False
+        guid, name, flags = row[1:4]
+        if not raid_history.is_creature(guid, flags) or raid_history.mask(flags) & raid_history.CONTROL_PLAYER:
+            return False
+        amount = damage_amount(row)
+        if not amount or amount < 0 or name in ('', 'nil'):
+            return False
+        self.prune_recent_hits(now)
+        npc = clip(name)
+        spell = 'Melee' if row[0] == 'SWING_DAMAGE' else clip(row[10])
+        key = npc + '\0' + spell
+        bucket = self.recent_hits.setdefault(int(at) // RECENT_BUCKET * RECENT_BUCKET, {})
+        if key not in bucket and len(bucket) >= RECENT_ROWS_PER_BUCKET:
+            return False
+        entry = bucket.setdefault(key, {'npc': npc, 'spell': spell, 'total': 0, 'hits': 0, 'lastAt': at})
+        entry['total'] += amount
+        entry['hits'] += 1
+        entry['lastAt'] = max(entry['lastAt'], at)
+        return True
+
+    def recent_damage_taken(self, now):
+        self.prune_recent_hits(now)
+        totals = {}
+        for bucket in self.recent_hits.values():
+            for key, row in bucket.items():
+                if row['lastAt'] <= now - RECENT_SECONDS:
+                    continue
+                entry = totals.setdefault(key, {**row, 'total': 0, 'hits': 0})
+                entry['total'] += row['total']
+                entry['hits'] += row['hits']
+                entry['lastAt'] = max(entry['lastAt'], row['lastAt'])
+        if not totals:
+            return None
+        rows = sorted(totals.values(), key=lambda row: (-row['total'], -row['lastAt'], row['npc'], row['spell']))
+        return {'eventTime': max(row['lastAt'] for row in rows), 'source': 'combatlog',
+                'data': {'rows': rows[:RECENT_TOP]}}
 
     def add_threat(self, summary):
         """Attach an addon threat summary to its encounter (same id, ended within a minute), now or later."""
@@ -274,11 +336,15 @@ class CombatHistory:
         return None
 
     def consume(self, row, at, stream):
+        kind = row[0]
+        if kind == 'ENCOUNTER_START' and len(row) >= 5:
+            self.boss_streams[stream] = (row[1], at)
+        elif kind == 'ENCOUNTER_END' and len(row) >= 6 and self.boss_streams.get(stream, [None])[0] == row[1]:
+            self.boss_streams.pop(stream, None)
         i = bisect_right(self.times, at) - 1
         if i < 0:
             return False
         player, pet, instance = self.identity[i]
-        kind = row[0]
         if kind == 'ENCOUNTER_START':
             self.active.pop(stream, None)
             if player and instance and len(row) >= 5 and row[1].isdigit() and row[3].isdigit():

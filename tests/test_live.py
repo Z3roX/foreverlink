@@ -1128,6 +1128,20 @@ class LiveTest(unittest.TestCase):
                 st.feed_general(line)
         self.assertIn('quests', st.data['characters']['id-Hunterx']['sections'])
 
+    def test_sparse_nul_hole_is_skipped_in_one_poll_after_patience(self):
+        with self.log.open('wb') as log:
+            log.write(b'before\n')
+            log.seek(420 << 20)
+            log.write(b'after\n')
+        tail = live.Tail(self.log)
+        self.assertEqual(tail.read(), ['before'])
+        for _ in range(tail.NUL_PATIENCE - 1):
+            self.assertEqual(tail.read(), [])
+        self.assertEqual(tail.read(), ['after'])
+        self.assertEqual(tail.gaps, 1)
+        self.assertFalse(tail.has_more)
+        self.assertEqual(live.Tail.resume(self.log, tail.checkpoint()).read(), [])
+
     def test_truncation_counts_as_reset(self):
         self.log.write_bytes(as_general_log(addon_lines()).encode())
         tail = live.Tail(self.log)

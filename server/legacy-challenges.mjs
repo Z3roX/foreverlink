@@ -33,6 +33,42 @@ function measure(criteria, required) {
 
 const closest = (a, b) => b.progress - a.progress || a.remaining - b.remaining || b.observed - a.observed || a.item.id - b.item.id
 
+function altLevel(challenge, job, lang) {
+  if (challenge.category !== 'class' || !job) return null
+  const match = /^Reach level (\d+) for the first time on an? (\w+)\.$/.exec(challenge.description.en)
+  if (!match || match[2].toUpperCase() === job.toUpperCase()) return null
+  const [, level, jobName] = match
+  return {level: Number(level), job: jobName, reason: lang === 'zh' ? `可练小号完成。${challenge.description.zh}`
+    : `Level ${/^[aeiou]/i.test(jobName) ? 'an' : 'a'} ${jobName} alt to ${level}.`}
+}
+
+function nextSteps(incomplete, lang) {
+  const candidates = incomplete.flatMap(({item, progress, required, alt}) => {
+    const work = item.criteria.flatMap(({done, have, need}) => {
+      if (done) return [0]
+      if (done !== false) return []
+      if (alt && need !== alt.level) return [alt.level]
+      return have !== null && need > 0 ? [Math.max(0, need - have)] : []
+    }).sort((a, b) => a - b).slice(0, required)
+    if (work.length < required || work.every(n => n === 0)) return []
+    const remaining = work.reduce((sum, n) => sum + n, 0)
+    // Keep early long grinds below short, known goals, even when the grind has a little progress.
+    const close = progress >= 0.5
+    if (!alt && (!progress || !close && remaining > 25)) return []
+    const reason = alt?.reason ?? (lang === 'zh' ? `已记录进度，所需条件还差 ${remaining}。`
+      : `Progress recorded. ${remaining} remaining across the required criteria.`)
+    return [{id: item.id, title: item.title, progress, remaining, close, alt, reason}]
+  })
+  candidates.sort((a, b) => Number(b.close) - Number(a.close) || a.remaining - b.remaining || b.progress - a.progress || a.id - b.id)
+  const seen = new Set()
+  return candidates.filter(({alt}) => {
+    if (!alt) return true
+    if (seen.has(alt.job)) return false
+    seen.add(alt.job)
+    return true
+  }).slice(0, 3).map(({id, title, progress, reason}) => ({id, title, progress: Number(progress.toFixed(3)), reason}))
+}
+
 function challengeStatus(challenge, row, lang) {
   const completed = row.accountWide === false && typeof row.wasEarnedByMe === 'boolean' ? row.wasEarnedByMe : row.completed
   const item = {id: challenge.id, title: challenge.title[lang], category: challenge.category, completed,
@@ -54,7 +90,7 @@ function preferredVariant(challenge, observations, lang) {
   return variants.sort(closest)[0]
 }
 
-export function legacyChallengeProgress(character, lang = 'zh') {
+export function legacyChallengeProgress(character, lang = 'zh', job = character?.sections?.player?.data?.class) {
   const capture = character?.sections?.legacyChallenges
   const unavailable = character?.unavailable?.legacyChallenges
   const entry = capture ?? unavailable
@@ -73,14 +109,17 @@ export function legacyChallengeProgress(character, lang = 'zh') {
     if (status.item.completed) {
       counts.earned++
       earned.push(status.item)
-    } else incomplete.push(status)
+    } else {
+      const alt = altLevel(challenge, job, lang)
+      if (alt) status.item.reachableBy = alt.reason
+      incomplete.push({...status, required: challenge.criteriaRequired, alt})
+    }
   }
   const observed = earned.length + incomplete.length
   if (!observed) return {status: 'unknown', earned: null, observed, total: catalog.challenges.length,
-    reason: 'No Legacy challenge capture. Update the ForeverLink addon and /reload in game.', ...source, ...catalogInfo}
+    reason: 'No Legacy challenge capture. Update the ForeverLink addon, then fully quit and restart WoW.', ...source, ...catalogInfo}
   incomplete.sort(closest)
   return {status: observed === catalog.challenges.length ? 'known' : 'partial', earned: earned.length, observed,
     total: catalog.challenges.length, byCategory, items: [...incomplete.map(({item}) => item), ...earned],
-    nextEasiest: incomplete.filter(({progress}) => progress > 0 && progress < 1).slice(0, 3).map(({item, progress}) =>
-      ({id: item.id, title: item.title, progress: Number(progress.toFixed(3))})), ...source, ...catalogInfo}
+    nextEasiest: nextSteps(incomplete, lang), ...source, ...catalogInfo}
 }

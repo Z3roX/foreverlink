@@ -29,7 +29,7 @@ const livePull = new Map(Object.entries({
   dungeon_log: false,
   raid_ready: true,
   loadout_audit: true,
-  my_combat: false,
+  my_combat: args => !args.instance,
   raid_combat: false,
   professions: true,
   send_feedback: false,
@@ -38,5 +38,6 @@ const livePull = new Map(Object.entries({
 export function needsLivePull(name, args) {
   const rule = livePull.get(name)
   // Character detail accepts individual properties of the saved character alongside live detail.
+  if (typeof rule === 'function') return rule(args)
   return rule instanceof Set ? !rule.has(args.section) : rule ?? true
 }

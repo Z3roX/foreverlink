@@ -6,7 +6,7 @@ import {byKey, english, englishQuest, englishStanding, factionName, locationName
 import {ENCHANT_RULE, recipeEffect} from './enchant-effects.mjs'
 import {auctionPurchases} from './auction-purchases.mjs'
 import {craftShopping} from './craft-shopping.mjs'
-import {companionReleaseVersion} from './live-schema.mjs'
+import {companionReleaseVersion, playerName} from './live-schema.mjs'
 import {legacyChallengeProgress} from './legacy-challenges.mjs'
 import helperRelease from '../data/helper-release.json' with {type: 'json'}
 
@@ -118,6 +118,9 @@ function pickCharacter(live, args, snapshot) {
   return [id, live?.characters?.[id] || null]
 }
 
+export const observedCharacterName = (character, saved) =>
+  playerName(character?.sections?.player?.data?.name) ?? playerName(saved?.name)
+
 // Live ForeverLink recipes per profession, else the newer DungeonsForeverProf capture from SavedVariables.
 export function recipeSets(c, snapChar) {
   const sets = {}
@@ -136,16 +139,26 @@ export function recipeSets(c, snapChar) {
 const written = r => r?.lineTime || r?.eventTime || 0
 function lastAddonRecord(c) {
   let t = 0
-  for (const s of Object.values(c?.sections || {})) t = Math.max(t, written(s))
+  for (const s of Object.values(c?.sections || {})) if (s.source !== 'combatlog') t = Math.max(t, written(s))
   for (const r of Object.values(c?.recipes || {})) t = Math.max(t, written(r))
   for (const e of c?.events || []) if (String(e.source).startsWith('general.log')) t = Math.max(t, written(e))
   return t || null
 }
 
+const startHelper = 'On the computer where you play, start the ForeverLink helper. ' +
+  'On Windows, open Task Scheduler and run Forever MCP Companion. On macOS, run ' +
+  '`launchctl kickstart gui/$(id -u)/local.forever-mcp.companion` in Terminal. ' +
+  'If the startup entry is missing, run the ForeverLink installer. ' +
+  'Log in with the ForeverLink addon enabled, run /flk sync in WoW, then recheck character status for a heartbeat age and recent addon records. ' +
+  'If nothing arrives, check companion.log for a wrong WoW folder, pairing or upload errors. ' +
+  'The log is in %LOCALAPPDATA%\\forever-mcp on Windows and ~/Library/Logs/forever-mcp on macOS.'
+
 export function feedStatus(live, c, now) {
-  if (!live) return {status: 'no_live_data', explain: 'The companion has never reported live data.'}
+  if (!live) return {status: 'no_live_data', explain: 'The companion has never reported live data. ' + startHelper +
+    ' Get the helper installer at https://wowforeverlink.com.'}
   const hb = live.heartbeat
   const companionVersion = companionReleaseVersion(hb?.companionVersion) ?? null
+  const addonVersion = companionReleaseVersion(c?.client?.data?.version)
   const hbAge = age(hb?.at, now)
   const addonAge = age(lastAddonRecord(c), now)
   const captureAge = age(live.updatedAt, now)
@@ -157,7 +170,7 @@ export function feedStatus(live, c, now) {
     explain = 'The game was closed at the companion\'s last report. Data is from the last play session. The companion reports again when the game starts; if the player is in game now and nothing updates, the ForeverLink helper is not running on that computer.'
   } else if (hbAge === null) {
     status = 'companion_offline'
-    explain = 'No valid companion heartbeat is available. Data is from the last capture.'
+    explain = 'No valid companion heartbeat is available. Any returned data is from the last capture. ' + startHelper
   } else if (hbAge > HEARTBEAT_OK) {
     // Cloud captures can age while the companion is healthy because it uploads on demand.
     status = 'capture_stale'
@@ -183,12 +196,26 @@ export function feedStatus(live, c, now) {
       if (section.explain) explain += ` ${kind}: ${section.explain}.`
     }
   }
+  if (addonVersion && companionVersion && versionOrder(addonVersion, companionVersion) < 0) {
+    const features = addonUpdates.filter(([version]) => versionOrder(addonVersion, version) < 0 &&
+      versionOrder(version, companionVersion) <= 0).map(([, list]) => list)
+    explain += ` The game has not loaded the new addon. It last reported ${addonVersion}; the helper is ${companionVersion}. ` +
+      'Fully quit World of Warcraft and restart it. A /reload is not enough when addon files were added.' +
+      (features.length ? ` This is needed for ${features.join('; ')}.` : '')
+  }
   if (!companionVersion || companionVersion.localeCompare(helperRelease.version, 'en', {numeric: true}) < 0) {
     explain += ' Suggest downloading the latest ForeverLink helper from https://wowforeverlink.com.'
   }
   return {status, explain, companionVersion, companionHeartbeatAgeSeconds: hbAge, addonLastRecordAgeSeconds: addonAge,
     uploadedAt: iso(live.updatedAt), ...(confirmedAt ? {confirmedAt} : {})}
 }
+
+const versionOrder = (a, b) => a.localeCompare(b, 'en', {numeric: true})
+const addonUpdates = [
+  ['0.4.26', 'updated auction commodity and house observations'],
+  ['0.4.28', 'Legacy talent progress and zone exploration'],
+  ['0.4.29', 'Legacy challenges, in-instance location, refreshed PvP rank, and live bag item names'],
+]
 
 function sectionMeta(sec, now) {
   if (!sec) return null
@@ -198,15 +225,20 @@ function sectionMeta(sec, now) {
 // Where the character is: zone and instance from the player record, map coordinates from pos.
 // pos is recorded on zone and subzone changes, so an older capture still holds while the player stays put.
 export function locationObservation(c, args = {}, now = Date.now() / 1000, db = null) {
-  const player = c?.sections?.player, pos = c?.sections?.pos
+  const player = c?.sections?.player
+  const observedPos = c?.sections?.pos
+  const pos = c?.unavailable?.pos?.eventTime >= observedPos?.eventTime ? null : observedPos
   if (!player && !pos) return null
-  const location = player ? {...player.data.instance, zone: player.data.zone} : null
+  const placeFromPosition = pos && (pos.data.zone || pos.data.instance) && (!player || pos.eventTime >= player.eventTime)
+  const placeCapture = placeFromPosition ? pos : player
+  const location = placeFromPosition ? {name: pos.data.instance, type: pos.data.instanceType, instanceID: pos.data.instanceID,
+    zone: pos.data.zone, subzone: pos.data.subzone} : player ? {...player.data.instance, zone: player.data.zone} : null
   if (location && !zh(args)) {
     const rawName = location.name
     location.name = placeName(db, rawName, location.instanceID, 'instances')
     location.zone = location.zone === rawName ? location.name : placeName(db, location.zone)
   }
-  return {location: location ? {...location, ...sectionMeta(player, now)} : null,
+  return {location: location ? {...location, ...sectionMeta(placeCapture, now)} : null,
     position: pos ? {...(zh(args) ? pos.data : locationNames(db, pos.data)), ...sectionMeta(pos, now)} : null,
     note: 'Position is recorded on login and on zone or subzone changes. An older capture still holds while the player has not changed area.',
     src: (pos?.source || player?.source || 'ForeverLink') + '/pos', as_of: iso(Math.max(pos?.eventTime ?? 0, player?.eventTime ?? 0)) }
@@ -971,6 +1003,7 @@ function vendorFlips(live, snapshot, args, now, db, reference) {
 
 function talents(live, snapshot, args, now, db) {
   const [id, c] = pickCharacter(live, args, snapshot)
+  const job = c?.sections?.player?.data?.class ?? snapshot?.characters?.find(x => x.id === id)?.job
   const sec = c?.sections?.talents
   const leg = c?.sections?.legacy
   const legacy = leg ? {status: 'known', ...sectionMeta(leg, now), availablePoints: leg.data.available ?? null,
@@ -984,11 +1017,10 @@ function talents(live, snapshot, args, now, db) {
         row: rows.indexOf(n.y) + 1, column: cols.indexOf(n.x) + 1, ...(n.needSpent ? {needsPointsInTree: n.needSpent} : {}),
         effect: n.desc ?? null}))}
     })} : missing(c, 'legacy', 'No legacy tree received yet (needs the ForeverLink version that reports it, then /reload).')
-  legacy.challenges = legacyChallengeProgress(c, zh(args) ? 'zh' : 'en')
+  legacy.challenges = legacyChallengeProgress(c, zh(args) ? 'zh' : 'en', job)
   const pet = petTalents(c, args, now, db)
   if (!sec) return {character: id, ...missing(c, 'talents', 'No talents received yet (needs the ForeverLink version that reports talents, then /reload).'), legacy, ...(pet ? {pet} : {})}
   const d = sec.data
-  const job = c?.sections?.player?.data?.class ?? snapshot?.characters?.find(x => x.id === id)?.job
   // Combined trait trees have no tree boundaries we can trust: sort talents into their class tree by name
   // (DungeonsForeverClass data, uploaded with the snapshot).
   const known = snapshot?.talentTrees?.[job]
@@ -1503,7 +1535,8 @@ export function liveQuery(snapshot, live, name, args = {}, now = Date.now() / 10
     const sections = Object.fromEntries(Object.entries(c?.sections || {}).map(([k, s]) =>
       [k, {...sectionMeta(s, now), ...sectionFreshness(c, k, feed.confirmedAt)}]))
     for (const [k, r] of Object.entries(c?.recipes || {})) sections['recipes:' + (zh(args) ? k : profName(k, args, questdb, r.data?.skillLine))] = sectionMeta(r, now)
-    return {character: cid, feed, sections, unavailable: c?.unavailable || {},
+    const characterName = observedCharacterName(c, snapChar)
+    return {character: cid, ...(characterName ? {characterName} : {}), feed, sections, unavailable: c?.unavailable || {},
       recentErrors: (c?.errors || []).slice(-5), client: c?.client?.data || null, probe: live?.probe || null,
       characters: Object.keys(live?.characters || {})}
   }

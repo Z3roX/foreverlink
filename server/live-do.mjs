@@ -15,6 +15,7 @@ import {withForeverRecipe} from './forever-recipe-result.mjs'
 import {WuxianRecipeCache} from './wuxian-recipes.mjs'
 import {reserveFeedback, UsageStore} from './usage-store.mjs'
 import {accountHash, background, utcDay} from './usage-metrics.mjs'
+import {feedStatus} from './live-tools.mjs'
 
 const generation = (d, kind) => Number.isSafeInteger(d?.generation) ? (d.generation < 1e11 ? d.generation * 1000 : d.generation)
   : Date.parse(kind === 'catalog' ? d?.as_of : Object.values(d?.savedUTC || {}).sort().at(-1)) || 0
@@ -273,9 +274,10 @@ export class LiveState extends DurableObject {
     let state = this.get(!scalar && needsMarket.has(name))
     const owner = snapshot?.characters?.[0]?.id ?? state?.currentCharacter
     if (waitForFirstSave && !owner && name !== 'armory' && name !== 'official_news') {
+      const feed = name === 'whoami' || name === 'live_status' ? feedStatus(null, null, Date.now() / 1000) : null
       const message = 'Waiting for your first save. Log in to WoW with ForeverLink enabled and type /reload in game.\n' +
-        '正在等待首次保存。请启用 ForeverLink 插件，登录魔兽世界并在游戏中输入 /reload。'
-      const structuredContent = {status: 'waiting_for_first_save', message}
+        '正在等待首次保存。请启用 ForeverLink 插件，登录魔兽世界并在游戏中输入 /reload。' + (feed ? '\n' + feed.explain : '')
+      const structuredContent = {status: 'waiting_for_first_save', message, ...(feed ? {feed} : {})}
       if (renderCard) structuredContent.card = characterCard('summary', {}, {}, args.lang ?? 'en')
       return {content: [{type: 'text', text: message}], structuredContent}
     }

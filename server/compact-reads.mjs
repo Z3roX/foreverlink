@@ -49,16 +49,32 @@ export function selectedStat(stat, current, saved, snapshot, armory, confirmedAt
     why: 'No observation of this stat.'}
 }
 
+export function inventoryNames(snapshot, char, current, db, lang) {
+  const catalog = snapshot?.auctionItems
+  const en = itemNames(current, char, {lang: 'en'}, null, catalog?.itemNames)
+  const zh = itemNames(current, char, {lang: 'zh'}, null, catalog?.itemNamesZh)
+  const seen = {...current?.sections?.bags?.data?.itemNames}
+  for (const row of [...(current?.sections?.bags?.data?.gear ?? []), ...(current?.sections?.bank?.data?.gear ?? []),
+    ...(current?.sections?.equip?.data?.items ?? []).map(([, id, detail]) => [id, 1, detail]),
+    ...(char?.readiness?.equip?.data?.items ?? []).map(([, id, detail]) => [id, 1, detail])]) {
+    const [id, , detail] = row
+    seen[id] ||= detail?.name || detail?.displayName
+  }
+  const gear = db?.gear?.items
+  const name = id => lang === 'zh'
+    ? db?.items?.[id]?.zn || zh[id] || seen[id] || gear?.[id]?.[0] || en[id] || englishItem(db, id)
+    : englishItem(db, id, en[id], seen[id], zh[id], gear?.[id]?.[0], db?.items?.[id]?.n, db?.names?.items?.[id])
+  const names = [en, zh, seen, catalog?.itemNames, catalog?.itemNamesZh, db?.names?.items,
+    char?.savedRecipes?.itemNames, char?.savedRecipes?.itemNamesZh]
+  return {name, names, gear}
+}
+
 export function inventoryLookup(snapshot, live, args, now, db, reference) {
   const char = snapshot?.characters?.find(row => row.id === args.id)
   const current = live?.characters?.[args.id]
-  const catalog = snapshot?.auctionItems
   const term = normalized(String(args.item))
-  const en = itemNames(current, char, {lang: 'en'}, null, catalog?.itemNames)
-  const zh = itemNames(current, char, {lang: 'zh'}, null, catalog?.itemNamesZh)
-  const name = id => safeName(args.lang === 'zh'
-    ? zh[id] || db?.items?.[id]?.zn || en[id] || englishItem(db, id)
-    : englishItem(db, id, en[id], zh[id]))
+  const catalog = inventoryNames(snapshot, char, current, db, args.lang)
+  const name = id => safeName(catalog.name(id))
   let item = /^\d+$/.test(term) ? Number(term) : null
   if (item === null) {
     const matches = new Set()
@@ -66,11 +82,11 @@ export function inventoryLookup(snapshot, live, args, now, db, reference) {
       const itemId = Number(id)
       if (Number.isSafeInteger(itemId) && itemId > 0 && names.some(value => normalized(value) === term)) matches.add(itemId)
     }
-    for (const names of [en, zh, catalog?.itemNames, catalog?.itemNamesZh, db?.names?.items,
-      char?.savedRecipes?.itemNames, char?.savedRecipes?.itemNamesZh]) {
+    for (const names of catalog.names) {
       for (const [id, value] of Object.entries(names ?? {})) add(id, value)
     }
     for (const [id, row] of Object.entries(db?.items ?? {})) add(id, row?.n, row?.zn)
+    for (const [id, row] of Object.entries(catalog.gear ?? {})) add(id, row?.[0])
     if (matches.size !== 1) return matches.size
       ? {status: 'ambiguous', candidates: [...matches].sort((a, b) => a - b).map(item => ({item, name: name(item)})),
         why: 'Pass one of the item IDs.'}

@@ -121,7 +121,8 @@ function standaloneQuestThroughJournal() {
   }}
   const owner = snapshot.characters[0].id
   const journal = {characters: {[owner]: {sections: {quests: {data: {quests: [
-    {id: 701, title: 'Field Dispatch', readyForTurnIn: true},
+    {id: 701, title: 'Field Dispatch', readyForTurnIn: true,
+      objectives: [{objectiveText: 'Report collected', done: true, have: 1, need: 1}]},
   ]}}}}}}
   for (const quest of ['701', 'Field Dispatch']) {
     const args = {view: 'chain', quest}
@@ -135,6 +136,14 @@ function standaloneQuestThroughJournal() {
     assert.equal(uncatalogued.steps[0].quest, 701)
     assert.equal(uncatalogued.steps[0].turnInTo, null)
     assert.equal(uncatalogued.steps[0].state, 'ready_to_turn_in')
+    assert.deepEqual(uncatalogued.next[0].progress, [{text: 'Report collected', done: true, have: 1, need: 1}])
+    assert.match(uncatalogued.sources.chain.note, /update.*ForeverLink helper/i)
   }
+  const partial = {view: 'chain', quest: 'dispatch'}
+  const withoutDb = args => executeTool(resolveTool('journal', args), args, {owner, snapshot, live: journal, db: null})
+  assert.equal(withoutDb(partial).target.quest, 701)
+  const unobserved = withoutDb({...partial, quest: 'Absent quest'})
+  assert.equal(unobserved.status, 'unknown')
+  assert.deepEqual(unobserved.activeQuests.map(row => [row.quest, row.state]), [[701, 'ready_to_turn_in']])
 }
 standaloneQuestThroughJournal()

@@ -153,6 +153,11 @@ function place(db, ref, L) {
   return out.slice(0, 4)
 }
 
+const questDbHelp = 'Update to the latest ForeverLink helper (0.4.27 or later) and restart it. With Questie for Forever installed, the helper uploads QuestieDB on its next sync.'
+const logState = q => q.failed ? 'failed' : q.complete || q.readyForTurnIn ? 'ready_to_turn_in' : 'in_log'
+const logProgress = q => ({...(q.objectiveSummary ? {objectiveSummary: q.objectiveSummary} : {}),
+  progress: (q.objectives || []).map(o => ({text: o.objectiveText, done: o.done, have: o.have, need: o.need}))})
+
 export function questChain(db, snapshot, live, args, now = Date.now() / 1000, defaultId = null) {
   const excluded = blockedQuest(args.quest, args.quest)
   if (excluded) return unavailableInstance(excluded)
@@ -163,11 +168,21 @@ export function questChain(db, snapshot, live, args, now = Date.now() / 1000, de
   const inLog = new Map((logSec?.data?.quests || []).map(q => [q.id, q]))
   const term = String(args.quest || '').trim().toLowerCase()
   const numeric = /^\d+$/.test(term) ? Number(term) : null
-  const logged = numeric ? inLog.get(numeric) : [...inLog.values()].find(q => q.title?.toLowerCase() === term)
-  const index = primeQuestIndex(db, false)
-  if (!logged && !Object.keys(db?.quests ?? {}).length) {
-    return {status: 'unknown', reason: 'Quest data is unavailable. The companion reads it from QuestieDB when installed with CBOR support.'}
+  const hasQuestDb = Object.keys(db?.quests ?? {}).length > 0
+  const active = [...inLog.values()].filter(q => !blockedQuest(q.id, q.title) && !blockedInstance(q.zone))
+  const exact = numeric ? inLog.get(numeric) : active.find(q => q.title?.toLowerCase() === term)
+  const partial = !hasQuestDb && !numeric && term && !exact ? active.filter(q => q.title?.toLowerCase().includes(term)) : []
+  const logged = exact ?? (partial.length === 1 ? partial[0] : null)
+  if (!logged && !hasQuestDb) {
+    const reason = 'QuestieDB chain data is unavailable. ' + (partial.length > 1
+      ? 'Several quests in the live log match. Pick an exact title or quest ID. '
+      : 'Use an exact title or quest ID from the live log. For the full log, call journal with view quests. ')
+    return {character: id, status: 'unknown', reason: reason + questDbHelp,
+      ...(logSec ? {sources: {questLog: {from: 'ForeverLink live quest log', eventTime: logSec.eventTime
+        ? new Date(logSec.eventTime * 1000).toISOString() : null}}, activeQuests: (partial.length ? partial : active).slice(0, 5)
+        .map(q => ({quest: q.id, name: q.title, state: logState(q), ...logProgress(q)}))} : {})}
   }
+  const index = hasQuestDb ? primeQuestIndex(db, false) : null
   const {quests, followers: next, exactNames} = index ?? {quests: {}, followers: new Map(), exactNames: new Map()}
   const logOnly = logged && !quests[logged.id]
   const Q = logOnly ? {...quests, [logged.id]: {n: logged.title, l: logged.level, z: logged.zone}} : quests
@@ -292,7 +307,8 @@ export function questChain(db, snapshot, live, args, now = Date.now() / 1000, de
   const steps = order.map(q => {
     const d = Q[q]
     let state
-    if (isDone(q)) state = 'done'
+    if (logOnly && q === target) state = logState(logged)
+    else if (isDone(q)) state = 'done'
     else if ((d.ex || []).some(isDone)) state = 'skipped_other_branch'
     else if (inLog.has(q)) state = inLog.get(q).complete || inLog.get(q).readyForTurnIn ? 'ready_to_turn_in' : 'in_log'
     else if (!completionObserved) state = 'unknown'
@@ -314,7 +330,7 @@ export function questChain(db, snapshot, live, args, now = Date.now() / 1000, de
     const locations = order.length === 1 || (q === target && inLog.has(q))
       ? {pickUpFrom: place(db, d.s, L), turnInTo: place(db, d.f, L)} : {}
     const zone = L.zone(d.z) ?? locations.turnInTo?.[0]?.zone ?? locations.pickUpFrom?.[0]?.zone ?? null
-    return {...(logOnly && q === target ? {origin: 'live-game'} : classicOrigin), quest: q, name: L.name(d), level: d.l, minLevel: d.rl, zone, state, ...locations,
+    return {...(logOnly && q === target ? {origin: 'live-game', ...logProgress(logged)} : classicOrigin), quest: q, name: L.name(d), level: d.l, minLevel: d.rl, zone, state, ...locations,
       ...(inferred.has(q) ? {inferredFrom: 'later step in quest log'} : {}),
       ...(note ? {note} : {})}
   })
@@ -324,8 +340,7 @@ export function questChain(db, snapshot, live, args, now = Date.now() / 1000, de
     return {...s, objective: L.objective(d),
       ...(s.state === 'available' || s.state === 'needs_level' ? {pickUpFrom: place(db, d.s, L)} : {}),
       turnInTo: s.turnInTo ?? place(db, d.f, L),
-      ...(log?.objectiveSummary ? {objectiveSummary: log.objectiveSummary} : {}),
-      ...(log ? {progress: (log.objectives || []).map(o => ({text: o.objectiveText, done: o.done, have: o.have, need: o.need}))} : {})}
+      ...(log ? logProgress(log) : {})}
   })
   const questieSaved = snapshot?.savedUTC?.[String(id).split('-')[0] + '-Questie'] ?? null
   const rotating = rotationOf(target)
@@ -347,7 +362,9 @@ export function questChain(db, snapshot, live, args, now = Date.now() / 1000, de
       completed: {from: 'Questie completed-quest history', savedAt: questieSaved, note: 'Updates at /reload, logout or exit; quests turned in since then show as not done.'},
       questLog: logSec ? {from: 'ForeverLink live quest log', eventTime: logSec.eventTime ? new Date(logSec.eventTime * 1000).toISOString() : null}
         : {status: 'unknown', note: 'No live quest log yet, so in-log quests show as available or locked.'},
-      chain: logOnly ? {from: 'ForeverLink live quest log', note: 'QuestieDB has no entry for this quest. Giver and turn-in coordinates are unavailable.'}
+      chain: logOnly ? {from: 'ForeverLink live quest log', note: hasQuestDb
+        ? 'QuestieDB has no entry for this quest. Prerequisites, follow-ups and coordinates are unavailable.'
+        : 'QuestieDB chain data is unavailable. This is progress for the active quest. ' + questDbHelp}
         : {from: db.source, build: db.build, note: 'Coordinates are map percentages (x, y); null inside dungeons. distance is in the same map units, straight line, ignoring height and terrain; check access for NPCs above or below the spot.'},
       offers: offerSec ? {from: 'ForeverLink: quests NPCs offered when you opened their dialog', npcs: offers.size, eventTime: when(offerSec.eventTime),
         note: 'not_offered means the quest giver did not list it at your current level; quest data may miss a prerequisite. For rotating weeklies, not_offered_this_week and offer_unknown mean the quest cannot be suggested this week.'}

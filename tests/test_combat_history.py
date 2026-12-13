@@ -244,6 +244,29 @@ class CombatMetricsTest(unittest.TestCase):
         self.assertEqual(record['rank']['players'], 4)
         self.assertIsNotNone(record['mana'])
 
+    def test_recent_npc_damage_keeps_only_the_selected_player_outside_bosses(self):
+        at = 1796400000
+        now = at + 30
+        st = live.State(lambda name, realm: 'id-' + name, now=lambda: now, farm_owner='id-Fixture')
+        st.feed_general(f'FLK1 fake 1 player 1/1 {at} {{"name":"Fixture","realm":"R"}}')
+        st.feed_general(f'FLK1 fake 2 combatIdentity 1/1 {at} {{"player":"{OWNER}","pet":"{PET}"}}')
+        hit = lambda target, amount: spell_damage((ADD, 'Fixture Whelp'), target, 42, 'Fixture Fire', amount,
+                                                 overkill=2, src_flags='0xa48')
+        rows = [(1, hit(OWNER_UNIT, 42)), (2, hit(OWNER_UNIT, 52)), (3, hit(unit(PET, 'Fixture Pet'), 602)),
+                (4, hit(unit(OTHER_A, 'Another Fixture'), 702)),
+                (5, swing((OTHER_B, 'Other Attacker'), OWNER_UNIT, 800)),
+                (6, ['ENCOUNTER_START', '1084', 'Fixture Boss', '9', '5']), (7, hit(OWNER_UNIT, 902)),
+                (8, ['ENCOUNTER_END', '1084', 'Fixture Boss', '9', '5', '1'])]
+        for offset, row in rows:
+            stamp = time.strftime('%m/%d/%Y %H:%M:%S.000', time.localtime(at + offset))
+            st.feed_combat(stamp + '  ' + ','.join(row))
+        projected = live.project_upload(st.snapshot())
+        taken = projected['characters']['id-Fixture']['sections']['recentDamageTaken']
+        self.assertEqual(taken['data']['rows'], [dict(npc='Fixture Whelp', spell='Fixture Fire', total=90, hits=2, lastAt=at+2)])
+        self.assertEqual(taken['source'], 'combatlog')
+        now = at + 631
+        self.assertNotIn('recentDamageTaken', st.snapshot()['characters']['id-Fixture']['sections'])
+
     def test_addon_threat_joins_its_encounter_in_either_order(self):
         summary = {'id': 1084, 'at': START + 21, 'maxPct': 100, 'aggroCount': 2, 'samples': 40}
         early = history()

@@ -96,10 +96,21 @@ test('talents merges duplicate IDs, localizes named criteria and ranks observed 
   ])
   assert.deepEqual(progress.items.at(-1), {id: 684, title: '巢穴征服者', category: 'raid', completed: true,
     date: '2026-12-02', accountWide: true, wasEarnedByMe: false})
-  assert.deepEqual(progress.nextEasiest.map(row => [row.id, row.progress]), [[62046, 0.952], [62031, 0.278]])
+  assert.deepEqual(progress.nextEasiest.map(row => [row.id, row.progress]), [[62046, 0.952]])
   const en = (await invoke(projected, 'en')).data.legacy.challenges
   assert.equal(en.items[1].title, 'Novice Spelunker')
   assert.equal(en.items[1].criteria[0].name, 'Ragefire Chasm or Hall of Thanes')
+})
+
+test('suggestions favor near completions, skip unknown criteria and include reachable alts', async () => {
+  const observed = (id, have, need) => ({id, completed: false, criteriaCount: 1, criteria: [{i: 1, done: false, have, need}]})
+  const {data} = await invoke(capture([observed(62024, 4, 150), observed(61499, 0, 25),
+    observed(61500, 0, 45), {id: 62031, completed: false}], {player: sec({class: 'HUNTER'})}), 'en')
+  const {items, nextEasiest} = data.legacy.challenges
+  assert.equal(nextEasiest[0].id, 61499)
+  assert.match(nextEasiest[0].reason, /Warrior.*25/)
+  assert.ok(!nextEasiest.some(row => [61500, 62031].includes(row.id)))
+  assert.match(items.find(row => row.id === 61500).reachableBy, /Warrior.*45/)
 })
 
 test('missing and incomplete client APIs stay distinguishable from unearned challenges', async () => {

@@ -1,6 +1,6 @@
 import {byKey, english, placeName, spellName} from './name-catalog.mjs'
 import {blockedInstance, classicOrigin, foreverRaids, gateBeforeOpen, instanceInfo, raidSummary, unavailableInstance} from './forever-content.mjs'
-import { characterCash, characterState, defaultCharacter, feedStatus, itemNames, profName, sectionFreshness } from './live-tools.mjs'
+import { characterCash, characterState, defaultCharacter, feedStatus, itemNames, observedCharacterName, profName, sectionFreshness } from './live-tools.mjs'
 import {equipmentLoadout} from './gear-tools.mjs'
 import {ENCHANT_RULE} from './enchant-effects.mjs'
 import {statCaptures} from './compact-reads.mjs'
@@ -87,7 +87,7 @@ function onboarding({live, snapshot, char, id, c, base, tools, db, gear, histori
   const p = c?.sections?.player?.data
   const scans = snapshot?.auctionScans?.[char?.auctionMarket] || {}
   return {
-    character: id ? {id, name: p?.name ?? null, realm: p?.realm ?? null, level: p?.level ?? char?.level ?? null,
+    character: id ? {id, name: observedCharacterName(c, char) ?? null, realm: p?.realm ?? null, level: p?.level ?? char?.level ?? null,
       class: p?.class ?? char?.job ?? null, race: char?.race ?? null, zone: (args.lang === 'en' ? placeName(db, p?.zone,
         p?.zone === p?.instance?.name ? p?.instance?.instanceID : undefined, 'instances') : p?.zone) ?? null,
       copper: cash, cash_as_of: cashAt, goals: snapshot?.goals ?? null} : null,
@@ -354,14 +354,24 @@ function raidReady({snapshot, live, c, char, id, args, now, base, names, db}) {
 
 function pvp({snapshot, c, base}) {
   const sec = c?.sections?.pvp
-  if (!sec) return {...base, status: 'unknown', as_of: null, reason: 'No live or saved PvP capture.'}
+  if (!sec) return {...base, status: 'unknown', as_of: null, reason: 'No live or saved PvP capture. Open the Honor or PvP panel in game, then check again.'}
   const next = Number.isFinite(sec.data.rank) ? snapshot?.knowledge?.ranks?.[sec.data.rank + 1] : null
   return {...base, status: 'known', as_of: iso(sec.eventTime), ...sec.data,
     nextRank: next ? {rank: sec.data.rank + 1, rankPoints: next.points, cumulativeRankPoints: next.cumulative} : null,
     rankSource: snapshot?.knowledge?.sources?.DungeonsForeverPvP ?? null}
 }
 
-function combat({encounters, args, snapshot, base, db}) {
+function recentDamage(c, now) {
+  const sec = c?.sections?.recentDamageTaken
+  const rows = (sec?.data?.rows ?? []).filter(row => row.lastAt > now - 600 && row.lastAt <= now)
+  if (!rows.length) return {status: 'unknown', as_of: null, rows: [],
+    reason: 'No recent NPC hits on your character were captured outside a boss encounter. If combat logging is off, type /combatlog in game before the next fight.'}
+  return {status: 'known', src: 'combatlog/recentDamageTaken', as_of: iso(sec.eventTime), windowSeconds: 600,
+    note: 'Top recorded NPC damage to your character outside bosses over roughly the last 10 minutes of the capture.',
+    rows: rows.map(row => ({...row, lastAt: iso(row.lastAt)}))}
+}
+
+function combat({encounters, args, snapshot, base, db, c, now}) {
   const spellNames = {}
   const bosses = args.lang === 'en' ? {} : snapshot?.knowledge?.encountersZh || {}
   for (const row of snapshot?.knowledge?.spells || []) for (const id of row.ids) spellNames[id] = localName(row, args)
@@ -376,8 +386,11 @@ function combat({encounters, args, snapshot, base, db}) {
     .sort((a, b) => b.eventTime - a.eventTime).slice(0, Math.max(1, Math.min(args.limit || 8, 20)))
   const dps = (damage, duration) => Math.round(damage / duration * 10) / 10
   const named = a => ({...a, name: args.lang === 'en' ? english(spellNames[a.id], db?.names?.spells?.[a.id]) || a.name : spellNames[a.id] || a.name})
-  return {...base, status: rows.length ? 'known' : 'unknown', as_of: iso(rows[0]?.eventTime),
-    ...(rows.length ? {} : {reason: 'No completed measured encounter with attributable owner or pet activity.'}),
+  const recentDamageTaken = !term ? recentDamage(c, now) : null
+  const recentKnown = recentDamageTaken?.status === 'known'
+  return {...base, status: rows.length || recentKnown ? 'known' : 'unknown', as_of: iso(rows[0]?.eventTime) ?? recentDamageTaken?.as_of ?? null,
+    ...(recentDamageTaken ? {recentDamageTaken} : {}),
+    ...(rows.length || recentKnown ? {} : {reason: 'No completed measured encounter with attributable owner or pet activity.'}),
     ...(rows.length ? {fieldGuide: COMBAT_FIELD_GUIDE} : {}),
     encounters: rows.map(r => {
       const petDamageObserved = r.petDamageObserved ?? (r.petDamage > 0 || r.abilities.some(a => a.pet))

@@ -174,15 +174,14 @@ try {
   await client.close()
 }
 
-// Even if a stored record has a name, overview and raid do not expand normal identity disclosure.
+// The authenticated card displays the selected character's name and keeps the realm private.
 const auth = {Authorization: 'Bearer ' + fixtureReadKey}
 for (const view of ['overview', 'raid']) {
   const normalReply = await post(normal, privateEnv, mcp('tools/call', {name: 'character_card', arguments: {view}}), '/mcp', auth)
   const {result} = await normalReply.json()
   assert.equal(result.structuredContent.demo, undefined)
-  assert.equal(result.structuredContent.card.name, null)
+  assert.equal(result.structuredContent.card.name, data.snapshot.characters[0].name)
   assert.doesNotMatch(JSON.stringify(result.structuredContent.card), /"realm"\s*:/i)
-  assert.doesNotMatch(JSON.stringify(result), /Demohunter/)
 }
 const normalResource = await post(normal, privateEnv, mcp('resources/list'), '/mcp', auth)
 assert.ok((await normalResource.json()).result.resources.some(row => row.mimeType === 'text/html+skybridge'))
