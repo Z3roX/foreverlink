@@ -109,6 +109,19 @@ class ContextTest(unittest.TestCase):
         self.assertEqual(sum(next(iter(ledger['daily'].values())).values()), 1320)
         self.assertNotIn('private name', str(ledger))
 
+    def test_journalator_purchases_keep_public_item_details_for_the_owner(self):
+        purchase = dict(source={'character': NAME, 'realm': REALM}, time=NOW-10, invoiceType='buyer', value=1234,
+                        count=2, itemLink='|Hitem:11174:0|h[Fixture Essence]|h', itemName='Fixture Essence', playerName='PrivateSeller')
+        other = {**purchase, 'source': {'character': 'Other Testrealm', 'realm': REALM}, 'value': 4000}
+        self.save('Journalator', JOURNALATOR_LOGS={'Invoices': [purchase, other]},
+                  JOURNALATOR_ARCHIVE={'stores': {'SometimesLocked': {
+                      'Logs-1799990000': {'data': archive({'Invoices': [purchase, other]})},
+                  }}}, JOURNALATOR_ARCHIVE_TIMES=[1799990000])
+        self.assertEqual(self.context()['ledger']['entries'], [
+            {'kind': 'Invoices', 't': NOW-10, 'gold_copper': -1234, 'item': 11174, 'qty': 2,
+             'source': 'purchase', 'item_name': 'Fixture Essence'},
+        ])
+
     def test_bindings_keep_mixed_stacks_and_skip_other_characters(self):
         def item(id, count, bound=None):
             return dict(itemID=id, itemCount=count, isBound=bound)

@@ -1,9 +1,8 @@
-import {AUCTION_DAY, AUCTION_HOUR, AUCTION_ITEM_LIMIT, AUCTION_MAX_AGE, AUCTION_STALE, readAuctionText,
+import {AUCTION_DAY, AUCTION_HOUR, AUCTION_ITEM_LIMIT, AUCTION_MAX_AGE, AUCTION_STALE,
   validAuctionItem} from './public-auctions.mjs'
-import {USER_AGENT} from './reference-prices.mjs'
+import {WUXIAN_ORIGIN as origin, WUXIAN_SOURCE, readWuxianTool, reserveWuxianRequest, wuxianDay} from './wuxian-client.mjs'
 
-const origin = 'https://wuxianwow.com'
-export const CN_AUCTION_SOURCE = '无限图鉴 wuxianwow.com'
+export const CN_AUCTION_SOURCE = WUXIAN_SOURCE
 export const CN_AUCTION_CREDIT = 'Auction data from 无限图鉴 wuxianwow.com'
 export const CN_AUCTION_STALE = 36 * AUCTION_HOUR
 export const CN_AUCTION_MAX_AGE = 7 * AUCTION_DAY
@@ -11,7 +10,6 @@ export const CN_MATCH_ITEMS = 24
 const refreshInterval = 6 * AUCTION_HOUR
 const rulesets = ['pvp', 'normal', 'rp']
 const factions = ['alliance', 'horde']
-const beijingDay = now => Math.floor((now + 8 * AUCTION_HOUR) / AUCTION_DAY)
 const validCount = value => Number.isSafeInteger(value) && value >= 0
 const validPrice = value => Number.isFinite(value) && value > 0 && value <= Number.MAX_SAFE_INTEGER
 const houseKey = (ruleset, side) => 'cn/' + ruleset + '/' + side
@@ -30,29 +28,8 @@ export function wuxianAuctionDemand(faction) {
   return keys.includes(key) ? [key] : []
 }
 
-export async function readWuxianAuction(args, fetchImpl = (...input) => fetch(...input)) {
-  const response = await fetchImpl(origin + '/mcp', {method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(4500),
-    headers: {'User-Agent': USER_AGENT, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream'},
-    body: JSON.stringify({jsonrpc: '2.0', id: 1, method: 'tools/call', params: {name: 'auction_house', arguments: args}})})
-  if (!response.ok) {
-    await response.body?.cancel()
-    throw Object.assign(Error('Auction data request failed'), {status: response.status})
-  }
-  const text = await readAuctionText(response, 512 << 10)
-  let reply
-  if (response.headers.get('Content-Type')?.startsWith('text/event-stream')) {
-    for (const event of text.split(/\r?\n\r?\n/)) {
-      const data = event.split(/\r?\n/).filter(line => line.startsWith('data:')).map(line => line.slice(5).trimStart())
-      if (!data.length) continue
-      const message = JSON.parse(data.join('\n'))
-      if (message.id === 1) { reply = message; break }
-    }
-  } else reply = JSON.parse(text)
-  const part = reply?.result?.content?.find(part => part.type === 'text')
-  if (reply?.jsonrpc !== '2.0' || reply.id !== 1 || reply.error || reply.result?.isError || typeof part?.text !== 'string') {
-    throw Error('Invalid auction tool response')
-  }
-  return JSON.parse(part.text)
+export function readWuxianAuction(args, fetchImpl) {
+  return readWuxianTool('auction_house', args, fetchImpl)
 }
 
 function collectionTime(value) {
@@ -140,15 +117,9 @@ export class WuxianAuctionCache {
 
   async #request(lock, permit, work) {
     const now = this.clock()
-    const used = this.kv.get('budget')
-    const day = beijingDay(now)
-    const count = used?.day === day ? used.count : 0
-    if (!permit.remaining || count >= 300 || (this.#cooldown.get(lock) ?? 0) > now ||
-        (this.kv.get('retryAt') ?? 0) > now) return false
+    if ((this.#cooldown.get(lock) ?? 0) > now || !reserveWuxianRequest(this.kv, now, permit)) return false
     if (this.#cooldown.size >= 512) for (const [key, expiry] of this.#cooldown) if (expiry <= now) this.#cooldown.delete(key)
     this.#cooldown.set(lock, Infinity)
-    permit.remaining--
-    this.kv.put('budget', {day, count: count + 1})
     try {
       await work()
       this.#cooldown.delete(lock)
@@ -288,7 +259,7 @@ export class WuxianAuctionCache {
   }
 
   async runCron(now = this.clock()) {
-    const today = beijingDay(now)
+    const today = wuxianDay(now)
     if (this.kv.get('pruned') !== today) {
       for (const [key, rows] of this.kv.list({prefix: 'quote:'})) {
         if (rows.every(row => !inWindow(row.stamp, now))) this.kv.delete(key)

@@ -2,8 +2,8 @@
 -- client writes to its log files, so a local companion can read them live.
 -- Read-only: it never acts on the character, the auction house or other players.
 
-local ADDON_NAME = ...
-local VERSION = "0.4.27"
+local ADDON_NAME, addon = ...
+local VERSION = "0.4.28"
 local PREFIX = "FLK1"
 local CHUNK = 800        -- characters of payload per line (whisper sink uses 200)
 local session = string.format("%x", (time() % 1048576) * 1000 + math.random(0, 999))
@@ -766,52 +766,115 @@ end
 
 -- Forever's legacy tree (C_Traits config type 3), the same reads DungeonsForeverClass makes:
 -- each node's rank, position, points needed in the tree, and its spell name and description.
-local LEGACY_TREES = { "专业", "冒险", "充裕" }
+-- TraitTree and TraitCurrency in the Forever 1.60.1 client (https://wuxianwow.com/legacy).
+local LEGACY_TREES = { {1187, "专业"}, {1188, "冒险"}, {1189, "充裕"} }
+local LEGACY_CURRENCY, LEGACY_MAX = 4225, 16
 local function collectLegacy()
   local T = C_Traits
-  if not (T and T.GetConfigsByType and T.GetConfigInfo and T.GetTreeNodes and T.GetNodeInfo) then return nil, "no legacy tree API" end
-  local configs = T.GetConfigsByType(3)
+  if type(T) ~= "table" then return nil, "no legacy tree API" end
+  local configs = api(T.GetConfigsByType, 3)
   local cid = type(configs) == "table" and configs[1]
-  if not cid then return nil, "no legacy tree config" end
-  local ci = T.GetConfigInfo(cid)
+  if type(cid) ~= "number" then return nil, "no legacy tree config" end
+  local ci = api(T.GetConfigInfo, cid)
   if type(ci) ~= "table" or type(ci.treeIDs) ~= "table" then return nil, "no legacy trees" end
-  local out = { trees = {} }
-  for _, tid in ipairs(ci.treeIDs) do
-    local nodes = T.GetTreeNodes(tid)
-    if type(nodes) == "table" and #nodes > 0 and #out.trees < 3 then
-      local tree = { id = tid, name = LEGACY_TREES[#out.trees + 1], spent = 0, nodes = {} }
+  local configured = {}
+  for _, tid in ipairs(ci.treeIDs) do if type(tid) == "number" then configured[tid] = true end end
+  local out, rankSpent, currency = { trees = {}, max = LEGACY_MAX }, 0, nil
+  for _, knownTree in ipairs(LEGACY_TREES) do
+    local tid, name = knownTree[1], knownTree[2]
+    local nodes = configured[tid] and api(T.GetTreeNodes, tid)
+    if type(nodes) == "table" and #nodes > 0 then
+      local tree = { id = tid, name = name, spent = 0, nodes = {} }
       for _, nid in ipairs(nodes) do
-        local ni = T.GetNodeInfo(cid, nid)
-        if type(ni) == "table" then
-          local nd = { id = nid, rank = tonumber(ni.ranksPurchased) or 0, max = tonumber(ni.maxRanks) or 0,
+        local ni = api(T.GetNodeInfo, cid, nid)
+        local rank = type(ni) == "table" and ni.ID ~= 0 and tonumber(ni.ranksPurchased)
+        if rank then
+          local nd = { id = nid, rank = rank, max = tonumber(ni.maxRanks),
             x = (tonumber(ni.posX) or 0), y = (tonumber(ni.posY) or 0) }
-          for _, c in ipairs(ni.conditionIDs or {}) do
-            local cd = T.GetConditionInfo and T.GetConditionInfo(cid, c)
+          for _, c in ipairs(type(ni.conditionIDs) == "table" and ni.conditionIDs or {}) do
+            local cd = api(T.GetConditionInfo, cid, c)
             local need = type(cd) == "table" and tonumber(cd.spentAmountRequired) or 0
             if need > (nd.needSpent or 0) then nd.needSpent = need end
           end
           local entry = type(ni.activeEntry) == "table" and ni.activeEntry.entryID
-          local e = entry and T.GetEntryInfo and T.GetEntryInfo(cid, entry)
-          local d = type(e) == "table" and e.definitionID and T.GetDefinitionInfo and T.GetDefinitionInfo(e.definitionID)
-          if type(d) == "table" and d.spellID then
+          if not entry and type(ni.entryIDs) == "table" and #ni.entryIDs == 1 then entry = ni.entryIDs[1] end
+          local e = type(entry) == "number" and api(T.GetEntryInfo, cid, entry)
+          local d = type(e) == "table" and type(e.definitionID) == "number" and api(T.GetDefinitionInfo, e.definitionID)
+          if type(d) == "table" and type(d.spellID) == "number" then
             nd.spell = d.spellID
-            local sp = C_Spell and C_Spell.GetSpellInfo and C_Spell.GetSpellInfo(d.spellID)
-            nd.name = type(sp) == "table" and sp.name or nil
-            local desc = C_Spell and C_Spell.GetSpellDescription and C_Spell.GetSpellDescription(d.spellID)
-            if type(desc) == "string" and desc ~= "" then nd.desc = desc:sub(1, 400) end
+            local spells = type(C_Spell) == "table" and C_Spell or {}
+            local sp = api(spells.GetSpellInfo, d.spellID)
+            if type(sp) == "table" and isPlainString(sp.name) then nd.name = sp.name end
+            local desc = api(spells.GetSpellDescription, d.spellID)
+            if isPlainString(desc) and desc ~= "" then nd.desc = desc:sub(1, 400) end
           end
           tree.spent = tree.spent + nd.rank
           tree.nodes[#tree.nodes + 1] = nd
+        end
+      end
+      if #tree.nodes ~= #nodes then
+        tree.spent = nil -- a partial node read cannot establish the tree's spend
+        rankSpent = nil
+      elseif rankSpent then
+        rankSpent = rankSpent + tree.spent
+      end
+      -- Currency 4225 is shared across the trees. Read it once, never sum copies.
+      if not currency then
+        -- Include staged changes, as GetNodeInfo does for the displayed ranks.
+        local rows = api(T.GetTreeCurrencyInfo, cid, tid, false)
+        for _, row in ipairs(type(rows) == "table" and rows or {}) do
+          if type(row) == "table" and row.traitCurrencyID == LEGACY_CURRENCY then currency = row; break end
         end
       end
       table.sort(tree.nodes, function(a, b) return a.y < b.y or (a.y == b.y and a.x < b.x) end)
       out.trees[#out.trees + 1] = tree
     end
   end
-  if T.GetTreeCurrencyInfo and out.trees[1] then
-    local cur = T.GetTreeCurrencyInfo(cid, out.trees[1].id, false)
-    if type(cur) == "table" and cur[1] then out.available, out.total = tonumber(cur[1].quantity), tonumber(cur[1].maxQuantity) end
+  if #out.trees == 0 then return nil, "no readable legacy nodes" end
+  if currency then
+    out.available, out.total, out.spent = tonumber(currency.quantity), tonumber(currency.maxQuantity), tonumber(currency.spent)
   end
+  if #out.trees == #LEGACY_TREES then out.spent = out.spent or rankSpent end
+  if out.spent and out.available then out.earned = out.spent + out.available end
+  return out
+end
+
+-- The Blizzard provider uses the same explored-only API. The static client index
+-- supplies the full set and groups every tile of a single overlay under one ID.
+local function collectExploration()
+  local maps = type(addon) == "table" and addon.explorationMaps
+  local getTextures = type(C_MapExplorationInfo) == "table" and C_MapExplorationInfo.GetExploredMapTextures
+  local getArt = type(C_Map) == "table" and C_Map.GetMapArtID
+  if type(maps) ~= "table" or type(getTextures) ~= "function" or type(getArt) ~= "function" then
+    return nil, "no map exploration API"
+  end
+  local out = { zones = {} }
+  for mapID, map in pairs(maps) do
+    if api(getArt, mapID) == map.artID then
+      -- On a supported map a successful nil result means no revealed textures.
+      local ok, overlays = pcall(getTextures, mapID)
+      if ok and (overlays == nil or type(overlays) == "table") then
+        local known, seen = true, {}
+        for _, overlay in ipairs(overlays or {}) do
+          local files = type(overlay) == "table" and overlay.fileDataIDs
+          local matched = false
+          for _, file in ipairs(type(files) == "table" and files or {}) do
+            local id = type(file) == "number" and map.textures[file]
+            if id then seen[id], matched = true, true end
+          end
+          if not matched then known = false; break end -- never report a mismatched map as unexplored
+        end
+        if known then
+          local explored = {}
+          for id in pairs(seen) do explored[#explored + 1] = id end
+          table.sort(explored)
+          out.zones[#out.zones + 1] = { mapID = mapID, artID = map.artID, explored = explored }
+        end
+      end
+    end
+  end
+  if #out.zones == 0 then return nil, "no supported map art returned exploration" end
+  table.sort(out.zones, function(a, b) return a.mapID < b.mapID end)
   return out
 end
 
@@ -1337,6 +1400,17 @@ local function invoiceItemID(name)
   return id
 end
 
+-- GetInboxItem returns name, itemID, texture, count, quality, canUse on current clients and
+-- name, texture, count, quality, canUse on older ones.
+local function inboxAttachment(mail, slot)
+  local name, a, b, c, d = api(GetInboxItem, mail, slot)
+  if not name then return end
+  local id, count
+  if type(d) == "boolean" then count = b else id, count = type(a) == "number" and a or nil, c end
+  id = id or itemIDFromLink(api(GetInboxItemLink, mail, slot)) or invoiceItemID(name)
+  return id, type(count) == "number" and count > 0 and count or 1, name
+end
+
 local function emitAuctionResults(owner)
   local items, deposits = {}, {}
   for _, entry in ipairs(db.auctionResults or {}) do
@@ -1364,6 +1438,15 @@ local function readAuctionMail()
           row = {status = expired and "expired" or "cancelled", item = id or invoiceItemID(itemName), name = itemName,
             quantity = quantity, depositLost = deposit}
         end
+      elseif invoice == "buyer" or auctionSubject(AUCTION_WON_MAIL_SUBJECT, subject) then
+        local id, quantity, itemName = inboxAttachment(i, 1)
+        itemName = itemName or name
+        if itemName then
+          -- The buyer invoice displays bid as Amount Paid. A listed buyout alone is not a receipt.
+          local paid = invoice == "buyer" and type(bid) == "number" and bid > 0 and bid or nil
+          row = {status = "bought", item = id or invoiceItemID(itemName), name = itemName, pricePaid = paid,
+            quantity = type(count) == "number" and count > 0 and count or quantity}
+        end
       elseif invoice == "seller" and name then
         local gross = bid and bid > 0 and bid or buyout
         local net = money and money > 0 and money or (gross and deposit and cut and gross + deposit - cut)
@@ -1387,21 +1470,32 @@ local function readAuctionMail()
       end
       if row then
         -- No stable mail ID. Match by item and inferred expiration, one record per visible letter.
-        local key = json({row.status, row.name, row.quantity or 0, row.gross or 0})
+        local bought = row.status == "bought"
+        local key = json({row.status, row.name, not bought and row.quantity or 0, row.gross or 0})
         local expires = at + days * 86400
         local match, distance
         for _, entry in ipairs(records) do
-          if not used[entry] and entry.owner == owner and entry.key == key then
+          local previous = entry.result
+          if not used[entry] and entry.owner == owner and entry.key == key
+            and (not bought or ((not previous.pricePaid or not row.pricePaid or previous.pricePaid == row.pricePaid)
+              and (not previous.quantity or not row.quantity or previous.quantity == row.quantity))) then
             local delta = math.abs(entry.expires - expires)
             if delta <= 120 and (not distance or delta < distance) then match, distance = entry, delta end
           end
         end
         if not match then
           row.at = at
-          if row.status == "sold" and days <= 30 then row.deliveredAt = math.floor(expires - AUCTION_MAIL_LIFETIME + 0.5) end
-          row.house, row.seenListedAt = resultHouse(row)
+          if (row.status == "sold" or bought) and days <= 30 then
+            row.deliveredAt = math.floor(expires - AUCTION_MAIL_LIFETIME + 0.5)
+          end
+          if bought then row.house = "house-unknown"
+          else row.house, row.seenListedAt = resultHouse(row) end
           match = {owner = owner, key = key, expires = expires, result = row}
           records[#records + 1] = match
+        elseif bought then
+          match.result.item = match.result.item or row.item
+          match.result.quantity = match.result.quantity or row.quantity
+          match.result.pricePaid = match.result.pricePaid or row.pricePaid
         end
         used[match] = true
       end
@@ -1433,17 +1527,6 @@ local function ownCharacter(sender)
   local _, myRealm = UnitFullName("player")
   if realm == "" then realm = (myRealm and myRealm ~= "") and myRealm or GetRealmName() end
   if db.characters and db.characters[name .. "-" .. realm] then return name end
-end
-
--- GetInboxItem returns name, itemID, texture, count, quality, canUse on current clients and
--- name, texture, count, quality, canUse on older ones.
-local function inboxAttachment(mail, slot)
-  local name, a, b, c, d = api(GetInboxItem, mail, slot)
-  if not name then return end
-  local id, count
-  if type(d) == "boolean" then count = b else id, count = type(a) == "number" and a or nil, c end
-  id = id or itemIDFromLink(api(GetInboxItemLink, mail, slot)) or invoiceItemID(name)
-  return id, type(count) == "number" and count > 0 and count or 1
 end
 
 -- Kind of an inbox letter. Auction kinds need a letter nobody can reply to, so a player cannot fake one by subject.
@@ -2089,6 +2172,7 @@ local collectors = {
   player = collectPlayer, quests = collectQuests, skills = collectSkills,
   recipes = collectRecipes, bags = collectBags, bank = collectBank, mail = collectMail,
   lockouts = collectLockouts, prices = collectPrices, pos = collectPos, equip = collectEquip, rep = collectRep, talents = collectTalents, legacy = collectLegacy,
+  exploration = collectExploration,
   stats = collectStats, pet = collectPet, auras = collectAuras, meta = collectMeta, travel = collectTravel, repair = collectRepair,
   actionbars = collectActionbars, macros = collectMacros, spellbook = collectSpellbook, pvp = collectPvp,
   achievements = collectAchievements, collections = collectCollections, combatIdentity = collectCombatIdentity,
@@ -2157,13 +2241,14 @@ local events = {
   UPDATE_INSTANCE_INFO = "lockouts",
   PLAYER_LEVEL_UP = "player", ZONE_CHANGED_NEW_AREA = "player", PLAYER_XP_UPDATE = "player",
   ZONE_CHANGED = "pos", ZONE_CHANGED_INDOORS = "pos",
+  MAP_EXPLORATION_UPDATED = "exploration",
   PLAYER_EQUIPMENT_CHANGED = "equip", UPDATE_INVENTORY_DURABILITY = "equip",
   ACTIONBAR_SLOT_CHANGED = "actionbars", UPDATE_MACROS = "macros", SPELLS_CHANGED = "spellbook",
   PLAYER_PVP_KILLS_CHANGED = "pvp", PLAYER_PVP_RANK_CHANGED = "pvp", HONOR_XP_UPDATE = "pvp", PLAYER_ENTERING_BATTLEGROUND = "pvp",
   ACHIEVEMENT_EARNED = "achievements", NEW_MOUNT_ADDED = "collections", NEW_PET_ADDED = "collections", NEW_TOY_ADDED = "collections",
   PET_TRAINING_POINTS_CHANGED = "pet", PET_UI_UPDATE = "pet", PET_BAR_UPDATE = "pet", PET_TALENT_UPDATE = "pet",
   CURRENCY_DISPLAY_UPDATE = "meta", HEARTHSTONE_BOUND = "meta", BAG_UPDATE_COOLDOWN = "meta", SPELL_UPDATE_COOLDOWN = "travel",
-  TRAIT_CONFIG_UPDATED = "legacy", TRAIT_NODE_CHANGED = "legacy",
+  TRAIT_CONFIG_UPDATED = "legacy", TRAIT_NODE_CHANGED = "legacy", TRAIT_TREE_CURRENCY_INFO_UPDATED = "legacy",
   CHARACTER_POINTS_CHANGED = "talents", PLAYER_TALENT_UPDATE = "talents", ACTIVE_TALENT_GROUP_CHANGED = "talents",
   UPDATE_FACTION = "rep", CHAT_MSG_COMBAT_FACTION_CHANGE = "rep",
 }
@@ -2239,6 +2324,7 @@ end
 local function fullSync()
   for _, kind in ipairs({ "player", "pos", "equip", "rep", "talents", "legacy", "quests", "skills", "bags", "lockouts", "prices",
     "stats", "pet", "auras", "meta", "actionbars", "macros", "spellbook", "pvp", "achievements", "collections" }) do run(kind) end
+  schedule("exploration", 2)
   if chardb.auctions then emit("auctions", {houses = chardb.auctions}) end
   if chardb.pendingAuctions then emitAuctionPending(time()) end
   if chardb.auctionInboxSeen then emitAuctionResults(characterKey()) end
@@ -2252,6 +2338,19 @@ local function lootPattern(template, token, capture)
   if not a then return end
   local function literal(s) return (s:gsub("(%W)", "%%%1")) end
   return literal(template:sub(1, a - 1)) .. capture .. literal(template:sub(b + 1))
+end
+
+local function isDiscoveryMessage(msg)
+  if not isPlainString(msg) then return false end
+  for _, template in pairs({ ERR_ZONE_EXPLORED, ERR_ZONE_EXPLORED_XP }) do
+    if type(template) == "string" then
+      -- Escape the locale's literal text and turn normal or positional printf tokens into patterns.
+      local pattern, tokens = template:gsub("%%[%d%$]*[sd]", "\1")
+      pattern = pattern:gsub("(%W)", "%%%1"):gsub("%%\1", ".+")
+      if tokens > 0 and pattern ~= ".+" and msg:match("^" .. pattern .. "$") then return true end
+    end
+  end
+  return false
 end
 
 local function readAuctionSaleNotice(message)
@@ -2341,7 +2440,7 @@ frame:SetScript("OnEvent", function(_, event, arg1, ...)
     for e in pairs(events) do pcall(frame.RegisterEvent, frame, e) end
     for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED", "CHAT_MSG_LOOT", "CHAT_MSG_MONEY", "CHAT_MSG_SYSTEM", "PLAYER_DEAD",
       "UNIT_AURA", "UNIT_INVENTORY_CHANGED", "UNIT_PET", "UNIT_HAPPINESS", "UNIT_LEVEL", "UNIT_MAXHEALTH",
-      "MERCHANT_SHOW", "TIME_PLAYED_MSG", "BANKFRAME_CLOSED",
+      "MERCHANT_SHOW", "TIME_PLAYED_MSG", "BANKFRAME_CLOSED", "UI_INFO_MESSAGE",
       "ENCOUNTER_START", "ENCOUNTER_END", "BOSS_KILL", "PLAYER_LOGOUT",
       "GOSSIP_SHOW", "QUEST_GREETING", "QUEST_DETAIL", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED",
       "OWNED_AUCTIONS_UPDATED", "AUCTION_OWNED_LIST_UPDATE", "MAIL_SHOW", "MAIL_INBOX_UPDATE", "MAIL_CLOSED" }) do
@@ -2394,6 +2493,8 @@ frame:SetScript("OnEvent", function(_, event, arg1, ...)
     if copper then emit("moneyLoot", { copper = copper, at = time() }, true) end
   elseif event == "CHAT_MSG_SYSTEM" then
     pcall(readAuctionSaleNotice, arg1)
+  elseif event == "UI_INFO_MESSAGE" then
+    if isDiscoveryMessage(...) then schedule("exploration", 2) end
   elseif event == "CHAT_MSG_LOOT" then
     -- Only the player's own loot: the item link is kept, other players are skipped.
     local ok, mine, id, count, lootName = pcall(function()
@@ -2465,11 +2566,15 @@ frame:SetScript("OnEvent", function(_, event, arg1, ...)
       if event == "BANKFRAME_OPENED" then bankOpen = true end
       -- Bank bags and bank tabs report item moves through the generic bag events.
       if event == "BAG_UPDATE_DELAYED" and bankOpen then schedule("bank", 0.5) end
-      schedule(kind, kind == "recipes" and 1 or 0.5)
+      schedule(kind, kind == "exploration" and 2 or kind == "recipes" and 1 or 0.5)
       if event == "PLAYER_EQUIPMENT_CHANGED" then schedule("stats", 1); schedule("bags", 1) end
+      if event == "CURRENCY_DISPLAY_UPDATE" then schedule("legacy") end
       if kind == "skills" then schedule("meta", 1) end
       if event == "BAG_UPDATE_COOLDOWN" or event == "HEARTHSTONE_BOUND" then schedule("travel") end
       if event == "ZONE_CHANGED_NEW_AREA" then schedule("pos", 0.6); run("combatIdentity") end
+      if event == "ZONE_CHANGED" or event == "ZONE_CHANGED_NEW_AREA" or event == "ZONE_CHANGED_INDOORS" then
+        schedule("exploration", 2)
+      end
       if kind == "macros" or kind == "spellbook" then schedule("actionbars", 1) end
       if event == "SPELLS_CHANGED" and api(UnitExists, "pet") then schedule("pet", 1) end
     end

@@ -14,6 +14,7 @@ import {ENCHANT_RULE} from './enchant-effects.mjs'
 import {referenceLookup} from './reference-prices.mjs'
 import {raidRecord} from './live-schema.mjs'
 import {feedbackName, feedbackTool} from './feedback.mjs'
+import {explorationDetail, isExplorationSection} from './exploration.mjs'
 
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 const iso = t => Number.isFinite(t) && t > 0 ? new Date(t * 1000).toISOString() : null
@@ -238,7 +239,8 @@ const classicViews = new Set(['whoami', 'character', 'summary', 'quest_chain', '
 export function executeTool(name, args, input, now = Date.now() / 1000) {
   const id = args.id ?? input.owner ?? defaultCharacter(input.live, input.snapshot)
   const compact = compactView(name, args)
-  const news = !compact && needsNews.has(name) ? relevantNews(input.news, input.snapshot, input.live, id, now,
+  const exploration = name === 'character' && isExplorationSection(args.section)
+  const news = !compact && !exploration && needsNews.has(name) ? relevantNews(input.news, input.snapshot, input.live, id, now,
     {since: args.since, instance: args.instance ?? args.where, spec: args.spec, limit: name === 'official_news' ? 12 : 3}) : null
   if (name === 'official_news') return {character: id ?? null, origin: 'blizzard-forums',
     ...news, status: news.changes.length ? 'known' : 'no_relevant_changes',
@@ -249,7 +251,7 @@ export function executeTool(name, args, input, now = Date.now() / 1000) {
   else delete input.referenceAsOf
   if (!compact && (applyArmory(name, out, input.armory, args) || (name === 'armory' && input.armory?.status === 'known'))) input.armoryUsed = true
   const result = guardForever(out) ?? {status: 'not_in_forever', forever_verified: false}
-  return {...result, ...((!compact || compact === 'cost') && classicViews.has(name) && !result.origin && result.status !== 'not_in_forever' ? classicOrigin : {}),
+  return {...result, ...(!exploration && (!compact || compact === 'cost') && classicViews.has(name) && !result.origin && result.status !== 'not_in_forever' ? classicOrigin : {}),
     ...(news ? {recent_changes: news.changes} : {})}
 }
 
@@ -325,6 +327,7 @@ function queryTool(name, args, input, now, reference = null) {
     const cached = d?.characters?.find(c => c.id === id)
     const liveChar = live?.characters?.[id]
     const field = args.section
+    if (isExplorationSection(field)) return {id, exploration: explorationDetail(liveChar, field, args.lang)}
     if (field === 'bags') {
       const {confirmedAt} = feedStatus(live, liveChar, now)
       const capture = inventoryCapture(d, cached, liveChar, 'bags', now, confirmedAt)

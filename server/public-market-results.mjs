@@ -21,7 +21,7 @@ function resultItems(name, args, out, live, char) {
     : name === 'vendor_flips'
       ? [...(out.buyAndVendor?.items ?? []), ...(out.buyAtNeutralAndVendor?.items ?? []), ...(out.crossHouse ?? [])]
         .map(row => row.item).concat((out.craftAndVendor ?? []).flatMap(reagents))
-      : [out.item ?? (/^\d{1,9}$/.test(String(args.item)) ? Number(args.item) : null)]
+      : [out.item ?? (/^\d{1,9}$/.test(String(args.item)) ? Number(args.item) : null), ...reagents(out.foreverRecipe)]
   // The compact cost result intentionally omits its reagent rows.
   if (name === 'craft_plan' && args.focus === 'cost' && out.product?.item) {
     for (const set of Object.values(recipeSets(live, char))) {
@@ -38,9 +38,32 @@ function resultItems(name, args, out, live, char) {
 function addBlock(result, block) {
   const [content] = result.content
   const data = JSON.parse(content.text)
+  const recipe = data.foreverRecipe ?? data.plans?.[0] ?? data
+  const marketCosts = recipe.forever_verified ? publicRecipeCosts(recipe, block.houses) : []
+  if (marketCosts.length) block = {...block, reagentEstimates: marketCosts}
   const next = {...result, structuredContent: {...result.structuredContent, publicMarket: block},
     content: [{...content, text: JSON.stringify({...data, publicMarket: block})}]}
   return encoder.encode(JSON.stringify(next)).byteLength + 1024 <= 48 * 1024 ? next : null
+}
+
+function publicRecipeCosts(recipe, houses) {
+  if (!recipe.reagents?.length) return []
+  return houses.flatMap(house => {
+    const byItem = new Map(house.items?.map(row => [row.item, row]))
+    const lines = recipe.reagents.map(({item, need, toBuy}) => {
+      const quote = byItem.get(item)
+      if (!(quote?.median > 0)) return null
+      const supply = quote.totalQuantity ?? quote.quantity
+      return {item, unitCopper: quote.median, as_of: quote.as_of ?? house.as_of,
+        ...((quote.stale ?? house.stale) ? {stale: true} : {}),
+        costForNeed: supply >= need ? need * quote.median : null,
+        costForMissing: toBuy === 0 ? 0 : toBuy != null && supply >= toBuy ? toBuy * quote.median : null}
+    })
+    if (!lines.some(Boolean)) return []
+    const total = field => lines.every(line => line?.[field] != null) ? lines.reduce((sum, line) => sum + line[field], 0) : null
+    return [{house: house.house, label: house.label, basis: 'public median listing estimate',
+      reagentCostCopper: total('costForNeed'), missingReagentCostCopper: total('costForMissing'), reagents: lines.filter(Boolean)}]
+  })
 }
 
 function ownObservation(scanAt, quote, house, observed, now) {

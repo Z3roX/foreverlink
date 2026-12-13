@@ -4,6 +4,7 @@
 import {blockedInstance, blockedQuest} from './forever-content.mjs'
 import {byKey, english, englishQuest, englishStanding, factionName, locationNames, placeName, spellName} from './name-catalog.mjs'
 import {ENCHANT_RULE, recipeEffect} from './enchant-effects.mjs'
+import {auctionPurchases} from './auction-purchases.mjs'
 import {companionReleaseVersion} from './live-schema.mjs'
 import helperRelease from '../data/helper-release.json' with {type: 'json'}
 
@@ -491,7 +492,7 @@ export function auctionCost(p, need) {
 export function ownAuctionData(live, id, c, snapshot, snapChar, now) {
   const since = now - 30 * DAY
   const houses = c?.sections?.auctions?.data?.houses || {}
-  const results = (c?.sections?.auctionResults?.data?.items || []).filter(r => r.at >= since && r.at <= now)
+  const results = (c?.sections?.auctionResults?.data?.items || []).filter(r => r.status !== 'bought' && r.at >= since && r.at <= now)
   const postings = snapshot?.auctionPostings?.[snapChar?.postingAccount] || {}
   const byHouse = {faction: {}, neutral: {}, [unknownHouse]: {}}
   const metrics = (house, item, name) => byHouse[house][item ?? `name:${name}`] ??= {
@@ -679,7 +680,9 @@ function myAuctions(live, snapshot, args, now, db) {
     listingsAsOf: Object.fromEntries(Object.entries(houses).map(([house, {at}]) => [house, iso(at)])),
     pendingSales: pendingAuctionSales(c, snapshot, snapChar, args, now, db),
     inbox: sectionMeta(c?.sections?.auctionResults, now),
-    recentResults: results.slice(-50).reverse().map(r => ({...r, name: name(r.item, r.name)})),
+    recentResults: results.concat(auctionPurchases(c, snapChar, now))
+      .reverse().sort((a, b) => b.at - a.at)
+      .slice(0, 50).map(r => ({...r, name: name(r.item, r.name)})),
     sellThrough: Object.values(byHouse).flatMap(house => Object.values(house).map(m => ({...m, name: name(m.item, m.name)}))),
     accountPostingUnits: Object.fromEntries(Object.entries(postings).map(([item, rows]) =>
       [item, rows.filter(([at]) => at >= since && at <= now).reduce((sum, row) => sum + row[2], 0)]).filter(([, units]) => units)),
@@ -951,11 +954,14 @@ function talents(live, snapshot, args, now, db) {
   const [id, c] = pickCharacter(live, args, snapshot)
   const sec = c?.sections?.talents
   const leg = c?.sections?.legacy
-  const legacy = leg ? {...sectionMeta(leg, now), availablePoints: leg.data.available ?? null, totalPoints: leg.data.total ?? null,
+  const legacy = leg ? {status: 'known', ...sectionMeta(leg, now), availablePoints: leg.data.available ?? null,
+    totalPoints: leg.data.total ?? null, earnedPoints: leg.data.earned ?? null, spentPoints: leg.data.spent ?? null,
+    maxPoints: leg.data.max ?? null,
     trees: (leg.data.trees || []).map(t => {
-      const rows = [...new Set(t.nodes.map(n => n.y))].sort((a, b) => a - b)
-      const cols = [...new Set(t.nodes.map(n => n.x))].sort((a, b) => a - b)
-      return {tree: (!zh(args) && byKey(db?.names?.legacyTrees, t.name)) || t.name, spent: t.spent, nodes: t.nodes.map(n => ({name: (zh(args) ? n.name : spellName(db, n.spell, n.name)) ?? null, rank: n.rank, maxRank: n.max,
+      const nodes = t.nodes ?? []
+      const rows = [...new Set(nodes.map(n => n.y))].sort((a, b) => a - b)
+      const cols = [...new Set(nodes.map(n => n.x))].sort((a, b) => a - b)
+      return {tree: (!zh(args) && byKey(db?.names?.legacyTrees, t.name)) || t.name, spent: t.spent ?? null, nodes: nodes.map(n => ({id: n.id, name: (zh(args) ? n.name : spellName(db, n.spell, n.name)) ?? null, rank: n.rank, maxRank: n.max ?? null,
         row: rows.indexOf(n.y) + 1, column: cols.indexOf(n.x) + 1, ...(n.needSpent ? {needsPointsInTree: n.needSpent} : {}),
         effect: n.desc ?? null}))}
     })} : missing(c, 'legacy', 'No legacy tree received yet (needs the ForeverLink version that reports it, then /reload).')
@@ -1274,8 +1280,8 @@ function craftPlan(live, snapshot, args, now, db, reference) {
         !String(profName(prof, {lang: 'en'}, db, r.data.skillLine)).toLowerCase().includes(profTerm)) continue
     for (const x of r.data.recipes) {
       if (compact ? !x.item || !exactProduct(x) : itemFilter != null && x.item !== itemFilter) continue
-      const aliases = [x.name, chineseRecipe(x), englishRecipe(x)]
-      if (filter && !(compact ? exactName(filter.trim(), ...aliases, String(x.id ?? x.spell ?? ''))
+      const aliases = [x.name, chineseRecipe(x), englishRecipe(x), String(x.id ?? x.spell ?? '')]
+      if (filter && !(compact || /^\d+$/.test(filter.trim()) ? exactName(filter.trim(), ...aliases)
         : aliases.some(n => String(n ?? '').toLowerCase().includes(filter)))) continue
       const bound = boundPlace(x, chineseRecipe, englishRecipe)
       const onlyAt = bound?.[zh(args) ? 'zh' : 'en']

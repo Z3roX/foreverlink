@@ -11,6 +11,8 @@ import {COMBAT_RECORD_BYTES, RAID_RECORD_BYTES, combatRecord, projectMarket, rai
 import {REFERENCE_OBJECT, cachedReference, needsReference, referenceRegion, refreshReferencePrices} from './reference-prices.mjs'
 import {publicAuctionTools} from './public-auctions.mjs'
 import {withPublicMarket} from './public-market-results.mjs'
+import {withForeverRecipe} from './forever-recipe-result.mjs'
+import {WuxianRecipeCache} from './wuxian-recipes.mjs'
 import {reserveFeedback, UsageStore} from './usage-store.mjs'
 import {accountHash, background, utcDay} from './usage-metrics.mjs'
 
@@ -102,6 +104,12 @@ function applyCaptureDelta(content, delta) {
 export class LiveState extends DurableObject {
   #usageStore
   #usageDay
+  #recipes
+
+  #foreverRecipe(request) {
+    this.#recipes ??= new WuxianRecipeCache(this.ctx.storage.kv)
+    return this.#recipes.resolve(request)
+  }
 
   #usage() { return this.#usageStore ??= new UsageStore(this.ctx.storage) }
 
@@ -306,7 +314,9 @@ export class LiveState extends DurableObject {
       raid: name === 'raid_combat' ? this.getRaid(owner, args.encounter) : null,
       histories: name === 'whoami' ? this.historyStatus(owner) : null,
     })
-    const result = callTool(name, args, input, undefined, {renderCard, replacer: this.env.discardIdentifiers})
+    const loadRecipe = this.env.foreverRecipe ?? (this.env.hosted ? null : request => this.#foreverRecipe(request))
+    const result = await withForeverRecipe(callTool, loadRecipe, name, args, input, undefined,
+      {renderCard, replacer: this.env.discardIdentifiers})
     if (!loadPublic) return result
     return withPublicMarket(result, name, args, input, savedArmory, loadPublic).catch(() => result)
   }

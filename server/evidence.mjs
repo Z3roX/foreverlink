@@ -1,6 +1,7 @@
 import {craftPageReferences, feedStatus, profName, sectionFreshness} from './live-tools.mjs'
 import {referenceLookup, REFERENCE_SOURCE} from './reference-prices.mjs'
 import {needsCatalog, needsEquipmentNames} from './tool-query.mjs'
+import {isExplorationSection} from './exploration.mjs'
 
 // Fields with no capture time keep a null timestamp. Mixed calculations list their input feeds.
 const iso = value => {
@@ -28,6 +29,7 @@ const liveReads = {
   character: ['stats', 'equip', 'repair', 'pet', 'auras', 'played', 'meta', 'pvp', 'achievements', 'collections', 'bags'],
 }
 const savedReads = {net_worth: ['bindings', 'ledger'], income: ['ledger', 'runs', 'nit'], farm_report: ['ledger', 'runs'],
+  my_auctions: ['ledger'],
   raid_ready: ['reputation'], reputation_plan: ['rep', 'bindings'], attunements: ['attune', 'bindings'], next_steps: ['attune', 'bindings']}
 const useSnapshot = new Set(['summary', 'character', 'professions', 'craft_plan', 'quest_chain', 'gear_upgrades', 'upgrade_per_gold',
   'price', 'price_history', 'net_worth', 'next_steps', 'raid_ready', 'loadout_audit', 'whoami'])
@@ -41,7 +43,9 @@ export function evidenceFor(name, out, inputs, id, args, now = Date.now() / 1000
   const put = (src, as_of, freshness) => rows.set(src, {...rows.get(src), src, as_of: iso(as_of), ...freshness})
   const feed = out.feed ?? out.live?.feed ?? feedStatus(live, c, now)
   const freshness = kind => sectionFreshness(c, kind, feed.confirmedAt)
-  const sectionOnly = name === 'character' && ['bank', 'bags', 'mail', 'hearthstone', 'travel'].includes(args?.section)
+  const exploration = name === 'character' && isExplorationSection(args?.section)
+  const sectionOnly = name === 'character' && (exploration || ['bank', 'bags', 'mail', 'hearthstone', 'travel'].includes(args?.section))
+  if (exploration && out.exploration?.as_of) put(out.exploration.src, out.exploration.as_of)
   const inventory = name === 'gear_upgrades' ? out.sources : ['character', 'craft_plan'].includes(name) ? out : null
   for (const kind of ['bank', 'bags', 'mail']) {
     const capture = inventory?.[kind]
@@ -91,7 +95,7 @@ export function evidenceFor(name, out, inputs, id, args, now = Date.now() / 1000
   if (out.feed) put('live companion/heartbeat', live?.heartbeat?.at)
   const explicitTime = timeOf(out)
   const as_of = explicitTime ?? chronology([...rows.values()].map(r => r.as_of))[0] ?? null
-  const nameSources = needsCatalog(name) && db?.names?.sources
+  const nameSources = !exploration && needsCatalog(name) && db?.names?.sources
   if (nameSources && (args?.lang !== 'zh' || needsEquipmentNames.has(name))) {
     put(args?.lang === 'zh' ? 'Installed addon name catalog' : 'Installed addon English name catalog',
       chronology(Object.values(nameSources).flatMap(Object.values))[0])

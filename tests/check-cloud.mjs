@@ -15,6 +15,7 @@ import {fileURLToPath} from 'node:url'
 import {Miniflare, convertV4MiniflareOptions} from 'miniflare'
 import demo from '../demo/character.json' with {type: 'json'}
 import helperRelease from '../data/helper-release.json' with {type: 'json'}
+import explorationCatalog from '../data/exploration.json' with {type: 'json'}
 import {checkIconRoutes, checkServerIcons} from './check-icons.mjs'
 import {credential, mac, redirectProvider} from '../cloud/protocol.mjs'
 
@@ -658,6 +659,55 @@ await runtime(async f => {
   },
 })
 console.log('CN auction routing, source attribution, cache, neutral availability, and scan detection passed.')
+
+await test('US Cloud recipe fallback shares catalog data across owners while purchase history stays private', async () => {
+  const upstream = []
+  await runtime(async f => {
+    const client = await (await f.register(callbacks[0])).json()
+    const first = await f.signUp()
+    const other = await f.signUp()
+    const tokens = await f.link(first, client)
+    const otherTokens = await f.link(other, client)
+    for (const [account, fixture] of [[first, fixtures.a], [other, fixtures.b]]) {
+      assert.equal((await f.put('/snapshot', account.upload_token, {...fixture, region: 'US'})).status, 204)
+    }
+    const id = fixtures.a.characters[0].id, now = Math.floor(Date.now() / 1000)
+    assert.equal((await f.put('/live', first.upload_token, {version: 1, updatedAt: now, currentCharacter: id, characters: {[id]: {
+      sections: {skills: {eventTime: now, data: {skills: [{skillLine: 186, name: 'Mining', rank: 100}]}},
+        auctionResults: {eventTime: now, data: {items: [
+          {status: 'bought', item: 11174, name: '次级虚空精华', quantity: 1, pricePaid: 1234, at: now, house: 'house-unknown'},
+        ]}}},
+    }}})).status, 204)
+    const call = async (token, args) => (await (await f.mcp(token, 'tools/call', {name: 'economy', arguments: args})).json())
+      .result.structuredContent
+    const plan = await call(tokens.access_token, {view: 'craft', recipe: 'Cloak - Lesser Agility', lang: 'zh'})
+    assert.equal(plan.plans[0].recipeId, 7667)
+    assert.equal(plan.plans[0].canCraft, false)
+    assert.equal(plan.plans[0].reagents[0].item, 11174)
+    assert.equal((await call(otherTokens.access_token, {view: 'craft', recipe: '附魔披风 - 次级敏捷'})).plans[0].recipeId, 7667)
+    assert.deepEqual(upstream, ['/mcp', '/recipe/7667.md'])
+    const own = await call(tokens.access_token, {view: 'listings'})
+    assert.deepEqual(own.recentResults.map(row => [row.status, row.item, row.pricePaid]), [['bought', 11174, 1234]])
+    assert.deepEqual((await call(otherTokens.access_token, {view: 'listings'})).recentResults, [])
+  }, {}, {durableObjects: auctionBindings, outboundService: async request => {
+    const url = new URL(request.url)
+    if (url.hostname === 'public-data.tradeskillmaster.com') return new Response(tsmCsv)
+    assert.equal(url.hostname, 'wuxianwow.com')
+    upstream.push(url.pathname)
+    if (url.pathname === '/mcp') {
+      const rpc = await request.json()
+      assert.deepEqual(rpc.params, {name: 'recipes', arguments: {profession: '附魔', offset: 0, limit: 100}})
+      const payload = {outcome: 'ok', has_more: false, results: [
+        {id: 'recipe:7667', title: '附魔披风 - 次级敏捷', profession: '附魔', effect: '敏捷+3'},
+      ]}
+      return Response.json({jsonrpc: '2.0', id: rpc.id, result: {content: [{type: 'text', text: JSON.stringify(payload)}]}})
+    }
+    assert.equal(url.pathname, '/recipe/7667.md')
+    return new Response('# 附魔披风 - 次级敏捷\n\n| 配方 ID | 7667 |\n| 法术 ID | 13882 |\n' +
+      '| 专业 | [附魔](https://wuxianwow.com/profession/333) |\n| 效果 | 敏捷+3 |\n\n' +
+      '## 材料\n\n- [次级虚空精华](https://wuxianwow.com/item/11174) · ×1\n\n---\n来源：国服客户端 1.60.1.71346')
+  }})
+})
 
 await runtime(async f => {
   const a = await f.signUp()
@@ -3781,6 +3831,54 @@ await test('hosted snapshot and catalog allowlists project nested rows before st
   assert.deepEqual(catalog.quests['10'], {n: 'Synthetic Quest', s: {npc: [20]}})
   assert.deepEqual(catalog.npcs['20'], {n: 'Synthetic NPC', at: ['Synthetic Zone', 1, 2]})
   assert.equal(catalog.ignored, undefined)
+}))
+
+await test('Cloud character views answer Legacy and zone exploration from the linked owner capture', () => runtime(async f => {
+  const owner = await f.signUp()
+  const client = await (await f.register(callbacks[0])).json()
+  const tokens = await f.link(owner, client)
+  const at = Math.floor(Date.now() / 1000)
+  const capture = data => ({eventTime: at, source: 'general.log', data})
+  const explored = Object.keys(explorationCatalog.maps['1444'].areas).map(Number).filter(id => id !== 5375)
+  const legacy = capture({earned: 10, spent: 7, available: 3, total: 10, max: 16, trees: [
+    {id: 900, name: '专业', spent: 7, nodes: [{id: 11, name: 'Fixture Legacy Talent', rank: 2, max: 3, x: 2, y: 3}]},
+  ]})
+  const exploration = capture({zones: [
+    {mapID: 1444, artID: 2170, explored: [...explored, explored[0]], ignored: 'PrivateField'},
+    {mapID: 1411, artID: 2169, explored: []},
+    {mapID: 1413, artID: 1, explored: []},
+    {mapID: 1452, artID: 2185, explored: [123]},
+  ]})
+  const state = {version: 1, currentCharacter: 'fixture-a', updatedAt: at,
+    characters: {'fixture-a': {sections: {legacy, exploration}}}}
+  assert.equal((await f.put('/live', owner.upload_token, state)).status, 204)
+  const call = async (args = {}) => (await (await f.mcp(tokens.access_token, 'tools/call',
+    {name: 'character', arguments: args})).json()).result
+  const init = (await (await f.mcp(tokens.access_token, 'initialize')).json()).result
+  assert.match(init.instructions, /Legacy \(传承\).*view talents.*section exploration\.Feralas/)
+  const talents = (await call({view: 'talents'})).structuredContent.legacy
+  assert.deepEqual([talents.status, talents.earnedPoints, talents.spentPoints, talents.availablePoints, talents.maxPoints],
+    ['known', 10, 7, 3, 16])
+  const [node] = talents.trees[0].nodes
+  assert.deepEqual([node.name, node.rank, node.maxRank], ['Fixture Legacy Talent', 2, 3])
+  const read = async (zone, lang = 'en') => (await call({view: 'detail', section: 'exploration.' + zone, lang})).structuredContent.exploration
+  const feralas = await read('Feralas')
+  assert.deepEqual([feralas.explored, feralas.total, feralas.remaining], [15, 16, 1])
+  assert.deepEqual(feralas.missing.map(({area, x, y}) => ({area, x, y})), [{area: 'Isle of Dread', x: 29.7, y: 79}])
+  assert.equal(feralas.as_of, new Date(at * 1000).toISOString())
+  assert.equal((await read('菲拉斯', 'zh')).missing[0].area, '恐怖之岛')
+  assert.equal((await read('1444')).zone, 'Feralas')
+  assert.equal((await read('Durotar')).explored, 0)
+  assert.equal((await read('The Barrens')).status, 'unknown')
+  assert.equal((await read('Winterspring')).status, 'unknown')
+  assert.equal((await read('Uncatalogued')).status, 'unknown')
+  const overview = await call({view: 'detail', section: 'exploration'})
+  assert.equal(overview.structuredContent.exploration.zones.length, 44)
+  assert.doesNotMatch(JSON.stringify(overview), /PrivateField/)
+  const other = await (await f.mcp(tokens.access_token, 'tools/call',
+    {name: 'character', arguments: {id: 'fixture-b', view: 'detail', section: 'exploration.Feralas'}})).json()
+  assert.equal(other.error.code, -32602)
+  assert.equal(other.result, undefined)
 }))
 
 await test('browser linking and OAuth consent show a saved character even without a name', () => runtime(async f => {

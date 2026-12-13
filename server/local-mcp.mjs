@@ -10,6 +10,8 @@ import {StdioServerTransport} from '@modelcontextprotocol/sdk/server/stdio.js'
 import {CallToolRequestSchema, ErrorCode, ListResourcesRequestSchema, ListToolsRequestSchema, McpError,
   ReadResourceRequestSchema} from '@modelcontextprotocol/sdk/types.js'
 import {assembleState, callTool, instructions, mergeMarket, needsMarket, serverInfo} from './mcp-core.mjs'
+import {withForeverRecipe} from './forever-recipe-result.mjs'
+import {WuxianRecipeCache} from './wuxian-recipes.mjs'
 import {compactArgumentError, compactScalar, compactView, loadCatalog, needsCatalog, needsEquipmentNames, needsNews, resolveTool, toolNames, tools} from './tool-query.mjs'
 import {FARM_DAYS} from './farm-tools.mjs'
 import {newsRegion} from './forever-news.mjs'
@@ -130,6 +132,7 @@ async function main() {
     }})
   await armory.migrate().catch(() => {})
   const usage = localUsage(stateDir)
+  const recipes = new WuxianRecipeCache()
   const server = new Server(serverInfo, {capabilities: {tools: {}, resources: {}}, instructions})
   server.setRequestHandler(ListToolsRequestSchema, () => ({tools}))
   server.setRequestHandler(ListResourcesRequestSchema, () => ({resources: cardResources}))
@@ -156,7 +159,7 @@ async function main() {
       const renderCard = !compactView(name, args) && returnsCharacterCard(params.name)
       const input = await readState(name, now, {lang: 'en', ...args}, renderCard)
       input.armory = await loadArmory(name, args, armory, {hasAddon: Boolean(input.owner), renderCard})
-      const result = callTool(name, args, input, now, {renderCard})
+      const result = await withForeverRecipe(callTool, request => recipes.resolve(request), name, args, input, now, {renderCard})
       metric.finish(outcomeOf({result}), byteLength(JSON.stringify(result)))
       return result
     } catch (error) {

@@ -508,11 +508,13 @@ class LiveTest(unittest.TestCase):
         c = self.state_from(as_general_log(addon_lines('sales'))).snapshot()['characters']['id-Hunterx']
         result = c['sections']['auctionResults']['data']
         rows = result['items']
-        self.assertEqual([row['status'] for row in rows], ['sold', 'expired', 'cancelled'])
+        self.assertEqual([row['status'] for row in rows], ['sold', 'expired', 'bought', 'cancelled'])
         self.assertEqual([rows[0][k] for k in ('item', 'quantity', 'gross', 'depositReturned', 'cut', 'net')],
                          [3827, 2, 1000, 10, 50, 960])
         self.assertEqual([rows[0]['house'], rows[1]['item'], rows[1]['quantity']], ['neutral', 2453, 3])
         self.assertEqual(rows[0]['deliveredAt'], 1796403611)
+        self.assertEqual([rows[2][k] for k in ('name', 'pricePaid', 'house')], ['Other item', 200, 'house-unknown'])
+        self.assertNotIn('PrivateSeller', json.dumps(rows))
         self.assertEqual([(r['item'], r['depositReturned']) for r in result['pendingDeposits']], [(2453, 30)])
 
     def test_pending_auction_observations_from_both_clients(self):
@@ -549,7 +551,11 @@ class LiveTest(unittest.TestCase):
         mail = upload['characters']['id-Hunterx']['sections']['mail']['data']
         self.assertEqual(mail['mails'][0], {'kind': 'player', 'money': 500, 'days': 12.5, 'items': [[2589, 20]]})
         self.assertEqual(mail['mails'][1]['from'], 'Altx')
-        self.assertEqual([mail['shown'], mail['total'], mail['unresolved'], len(mail['mails'])], [50, 60, 1, 6])
+        self.assertEqual([mail['shown'], mail['total'], mail['unresolved'], len(mail['mails'])], [50, 60, 1, 9])
+        results = upload['characters']['id-Hunterx']['sections']['auctionResults']['data']['items']
+        buys = [row for row in results if row['status'] == 'bought']
+        self.assertEqual([(row['item'], row['quantity'], row.get('pricePaid')) for row in buys],
+                         [(11174, 2, 1234), (11176, 1, None)])
         self.assertNotIn('Private', json.dumps(upload))
         node = shutil.which('node')
         if not node:
@@ -562,6 +568,20 @@ class LiveTest(unittest.TestCase):
                              check=True, capture_output=True, text=True).stdout
         self.assertEqual(json.loads(out)['characters']['id-Hunterx']['sections']['mail']['data'], mail)
         self.assertNotIn('Private', out)
+
+    def test_legacy_and_exploration_survive_the_owner_upload(self):
+        state = self.state_from(as_general_log(addon_lines('basic')))
+        sections = state.data['characters']['id-Hunterx']['sections']
+        sections['exploration']['data']['zones'][-1]['ignored'] = 'PrivateCharacterName'
+        sections['legacy']['data']['trees'][0]['ignored'] = 'PrivateCharacterName'
+        upload = live.project_upload(state.snapshot(include_market=False))
+        result = upload['characters']['id-Hunterx']['sections']
+        points = result['legacy']['data']
+        self.assertEqual([points[k] for k in ('earned', 'spent', 'available', 'max')], [8, 2, 6, 16])
+        self.assertEqual([node['rank'] for node in points['trees'][0]['nodes']], [2, 0])
+        self.assertEqual(result['exploration']['data']['zones'][-1],
+                         {'mapID': 1444, 'artID': 2170, 'explored': [5369, 5375]})
+        self.assertNotIn('PrivateCharacterName', json.dumps(upload))
 
     def test_item_level_survives_both_allowlists(self):
         st = self.state_from(as_general_log(addon_lines('basic')))

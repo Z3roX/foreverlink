@@ -6,6 +6,7 @@ import {
   summarizeAuctions, validAuctionItem,
 } from '../server/public-auctions.mjs'
 import {WuxianAuctionCache} from '../server/wuxian-auctions.mjs'
+import {WuxianRecipeCache} from '../server/wuxian-recipes.mjs'
 
 const indexInterval = AUCTION_DAY
 const historyHours = 24
@@ -23,8 +24,14 @@ export class PublicAuctionMarket extends DurableObject {
   #client
   #cron
   #cn
+  #recipes
 
   #wuxian() { return this.#cn ??= new WuxianAuctionCache(this.ctx.storage.kv) }
+
+  foreverRecipe(request) {
+    this.#recipes ??= new WuxianRecipeCache(this.ctx.storage.kv)
+    return this.#recipes.resolve(request)
+  }
 
   cnMarket(key, items, scan) {
     return cnAuctionsEnabled(this.env) ? this.#wuxian().market(key, items, scan) : null

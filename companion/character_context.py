@@ -161,7 +161,8 @@ def ledger_entry(kind, row, t):
     def amount(field):
         return number(row.get(field))
 
-    private = kind in ('Trades', 'BasicMailSent', 'BasicMailReceived', 'Invoices', 'Failures')
+    purchase = kind == 'Invoices' and row.get('invoiceType') == 'buyer'
+    private = not purchase and kind in ('Trades', 'BasicMailSent', 'BasicMailReceived', 'Invoices', 'Failures')
     qty = amount('count') or amount('quantity')
     if kind == 'Questing':
         copper = amount('rewardMoney') - amount('requiredMoney')
@@ -201,7 +202,7 @@ def ledger_entry(kind, row, t):
         link = row.get('itemLink')
         item = amount('itemID')
         if not item and isinstance(link, str):
-            match = re.search(r'\bitem:(\d+)', link)
+            match = re.search(r'(?:\|H|\b)item:(\d+)', link)
             item = int(match[1]) if match else 0
         if item > 0:
             entry['item'] = int(item)
@@ -211,6 +212,11 @@ def ledger_entry(kind, row, t):
             entry['quest'] = int(amount('questID'))
         if kind == 'Vendoring' and row.get('vendorType') in ('purchase', 'sell', 'buyback'):
             entry['source'] = row['vendorType']
+        if purchase:
+            entry['source'] = 'purchase'
+            item_name = text(row.get('itemName'))
+            if isinstance(item_name, str) and re.fullmatch(r'[^|<>\r\n]{1,120}', item_name):
+                entry['item_name'] = item_name
     return entry
 
 

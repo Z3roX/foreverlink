@@ -125,6 +125,7 @@ export class CloudAccount extends DurableObject {
   #live() {
     return this.#state ??= new LiveState(this.ctx, {
       hosted: true, discardIdentifiers, referencePrices: region => registry(this.env).referencePrices(region),
+      ...(this.env.PUBLIC_AUCTIONS ? {foreverRecipe: request => cnAuctionCoordinator(this.env).foreverRecipe(request)} : {}),
       ...(cnAuctionsEnabled(this.env) ? {publicMarket: request => this.#publicMarket(request)} : {}),
     })
   }

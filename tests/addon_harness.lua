@@ -134,8 +134,8 @@ if scenario == "traits" then
 end
 C_Traits = {
   GetConfigsByType = function(kind) return kind == 3 and { 77 } or {} end,
-  GetConfigInfo = function(cid) return cid == 88 and { treeIDs = { 950 } } or { treeIDs = { 900, 901 } } end,
-  GetTreeNodes = function(tid) return tid == 950 and { 11, 12, 13, 14 } or tid == 900 and { 1, 2 } or {} end,
+  GetConfigInfo = function(cid) return cid == 88 and { treeIDs = { 950 } } or { treeIDs = { 1187, 1118 } } end,
+  GetTreeNodes = function(tid) return tid == 950 and { 11, 12, 13, 14 } or tid == 1187 and { 1, 2 } or {} end,
   GetNodeInfo = function(cid, nid)
     if cid == 88 then local n = classNodes[nid]; return { ranksPurchased = n.ranksPurchased, maxRanks = n.maxRanks, posX = n.posX, posY = n.posY, entryIDs = { 1000 + nid } } end
     return ({ [1] = { ranksPurchased = 2, maxRanks = 5, posX = 2400, posY = 1750, conditionIDs = {} },
@@ -143,8 +143,26 @@ C_Traits = {
   GetConditionInfo = function() return { spentAmountRequired = 5 } end,
   GetEntryInfo = function(_, eid) return { definitionID = eid > 1000 and eid or 60 } end,
   GetDefinitionInfo = function(def) if def > 1000 then return { overrideName = classNodes[def - 1000].name, spellID = 2000 + def } end return { spellID = 1234 } end,
-  GetTreeCurrencyInfo = function() return { { quantity = 6, maxQuantity = 8 } } end,
+  GetTreeCurrencyInfo = function(cid, tid, excludeStaged)
+    assert(cid == 77 and tid == 1187 and excludeStaged == false)
+    return { {traitCurrencyID = 3820, quantity = 12, maxQuantity = 51},
+      {traitCurrencyID = 4225, quantity = 6, spent = 2, maxQuantity = 8} }
+  end,
 }
+if scenario == "legacy-state-apis" then
+  local nodeInfo = C_Traits.GetNodeInfo
+  C_Traits.GetConfigInfo = function() return {treeIDs = {1188, 1118, 1187, 1189}} end
+  C_Traits.GetTreeNodes = function(tid) return ({[1187] = {1, 2}, [1188] = {3}, [1189] = {4}})[tid] end
+  C_Traits.GetNodeInfo = function(cid, nid)
+    if nid >= 3 then return {ranksPurchased = nid - 2, maxRanks = 3, conditionIDs = true, entryIDs = {50}} end
+    return nodeInfo(cid, nid)
+  end
+  C_Traits.GetEntryInfo = function() error("spell info unavailable") end
+  C_Traits.GetTreeCurrencyInfo = function(_, tid)
+    if tid == 1187 then error("currency unavailable for this tree") end
+    return {false, {traitCurrencyID = 4225, quantity = 4, maxQuantity = 10}}
+  end
+end
 C_Spell = { GetSpellInfo = function() return { name = "商人好价" } end, GetSpellDescription = function() return "出售给商人的价格提高 2%。" end }
 local dialog = "Creature-0-1465-0-2105-40833-0000ABCD"
 function UnitGUID(unit) if unit == "npc" then return dialog end end
@@ -264,6 +282,25 @@ C_Map = {
   GetMapInfo = function(id) return ({ [9001] = { name = "麦索瑞尔", mapType = 5, parentMapID = 1452 }, [1452] = { name = "冬泉谷", mapType = 3, parentMapID = 1414 } })[id] end,
   GetPlayerMapPosition = function(id) if id == 1452 then return { GetXY = function() return 0.5492, 0.5098 end } end end,
 }
+local explorationReads, revealed = 0, false
+if scenario == "basic" then
+  ERR_ZONE_EXPLORED, ERR_ZONE_EXPLORED_XP = "Discovered: %s", "Discovered %1$s: %2$d experience gained"
+  C_Map.GetMapArtID = function(mapID)
+    if mapID == 1452 then error("map art unavailable") end
+    return ({[1411] = 2169, [1412] = 1200, [1413] = 2181, [1416] = 2133, [1444] = 2170, [1447] = 1})[mapID]
+  end
+  C_MapExplorationInfo = {GetExploredMapTextures = function(mapID)
+    if mapID == 1411 then return nil end
+    if mapID == 1412 then return {} end
+    if mapID == 1413 then return {{fileDataIDs = {1}}} end
+    if mapID == 1416 then error("exploration unavailable") end
+    assert(mapID == 1444, "called exploration on unmatched map art")
+    explorationReads = explorationReads + 1
+    local result = {{fileDataIDs = {8078763, 8078764}}, {fileDataIDs = {8078763}}}
+    if revealed then result[#result + 1] = {fileDataIDs = {8078745}} end
+    return result
+  end}
+end
 C_Timer = { After = function(_, fn) timers[#timers + 1] = fn end, NewTicker = function() end }
 
 local questScenario = {
@@ -590,6 +627,7 @@ if scenario == "mail" then
   ForeverLinkDB = { last = { player = { t = now - 3600, owner = "Altx-Dawnbringer", body = "{}" } } }
   AUCTION_EXPIRED_MAIL_SUBJECT = "Auction expired: %s"
   AUCTION_SOLD_MAIL_SUBJECT = "Auction successful: %s"
+  AUCTION_WON_MAIL_SUBJECT = "Auction won: %s"
   ATTACHMENTS_MAX_RECEIVE = 12
   local inbox = {
     { sender = "PrivatePlayerSender", subject = "PrivateSubjectLine", money = 500, days = 12.5, canReply = true,
@@ -602,6 +640,12 @@ if scenario == "mail" then
       items = { { "Fixture Gift", 9001, 2 } } },
     { sender = "PrivatePlayerSender", subject = "PrivateSubjectLine", days = 3, canReply = true, cod = 5000,
       returned = true, items = { { "Fixture Unknown", nil, 1 } } },
+    { sender = "Fixture Auction House", subject = "Auction won: Essence", days = 29.5,
+      items = { { "Fixture Essence", 11174, 2 } } },
+    { sender = "Fixture Auction House", subject = "Auction won: Dust", days = 28,
+      items = { { "Fixture Dust", 11176, 1 } } },
+    { sender = "PrivatePlayerSender", subject = "Auction won: Fake", days = 29, canReply = true,
+      items = { { "Fixture Fake", 5555, 1 } } },
   }
   for i = #inbox + 1, 50 do inbox[i] = { sender = "PrivatePlayerSender", subject = "PrivateSubjectLine", days = 20, canReply = true } end
   function GetInboxNumItems() return 50, 60 end
@@ -611,7 +655,10 @@ if scenario == "mail" then
     return nil, nil, m.sender, m.subject, m.money or 0, m.cod or 0, m.days, m.items and true or nil, false,
       m.returned or false, false, m.canReply or false, false
   end
-  function GetInboxInvoiceInfo(i) if i == 4 then return "seller", "Fixture Potion", "PrivateBuyer", 1000, 1000, 10, 50 end end
+  function GetInboxInvoiceInfo(i)
+    if i == 4 then return "seller", "Fixture Potion", "PrivateBuyer", 1000, 1000, 10, 50 end
+    if i == 7 then return "buyer", "Fixture Essence", "PrivateSeller", 1234, 4000, 0, 0, nil, nil, nil, 2 end
+  end
   function GetInboxItem(i, slot)
     local row = inbox[i].items and inbox[i].items[slot]
     if not row then return end
@@ -645,7 +692,7 @@ C_TradeSkillUI = {
   GetRecipeReagentItemLink = function(_, i) return ({ "|Hitem:2453::|h[a]|h", "|Hitem:2452::|h[b]|h" })[i] end,
 }
 
-if scenario == "no-state-apis" then GetBuildInfo, IsInInstance = nil, nil end
+if scenario == "no-state-apis" then GetBuildInfo, IsInInstance, C_Traits = nil, nil, nil end
 -- Threat: the stub fails loudly if the addon asks about any unit pair except the player against target/boss1-4.
 local threatClock, threatUnits, threatValues, threatReads = 1000, {}, {}, {}
 if scenario == "threat" then
@@ -689,12 +736,45 @@ if scenario == "secret-chat" then
     chatSweeps = chatSweeps + 1
   end
 end
-chunk("ForeverLink")
+local addon = {}
+assert(loadfile((path:gsub("ForeverLink%.lua$", "ExplorationData.lua"))))("ForeverLink", addon)
+chunk("ForeverLink", addon)
 local function fire(event, ...) for _, h in ipairs(handlers) do h(nil, event, ...) end end
 local function drain() while #timers > 0 do local t = table.remove(timers, 1); t() end end
 fire("ADDON_LOADED", "ForeverLink")
 fire("PLAYER_ENTERING_WORLD")
 drain()
+if scenario == "basic" then
+  local function exploration() return ForeverLinkDB.last.exploration.body end
+  assert(explorationReads == 1)
+  assert(exploration() == '{"zones":[{"artID":2169,"explored":[],"mapID":1411},{"artID":1200,"explored":[],"mapID":1412},{"artID":2170,"explored":[5375],"mapID":1444}]}')
+  local legacyBody = ForeverLinkDB.last.legacy.body
+  assert(legacyBody:find('"available":6,"earned":8,"max":16,"spent":2,"total":8', 1, true))
+  fire("UI_INFO_MESSAGE", 1, "Inventory is full")
+  drain()
+  assert(explorationReads == 1)
+  revealed = true
+  fire("UI_INFO_MESSAGE", 408, "Discovered Camp Mojache: 42 experience gained")
+  drain()
+  assert(explorationReads == 2 and exploration():find('"explored":[5369,5375]', 1, true))
+  local before = ForeverLinkDB.last.exploration
+  fire("ZONE_CHANGED")
+  fire("MAP_EXPLORATION_UPDATED")
+  fire("UI_INFO_MESSAGE", 1, "Discovered: Camp Mojache")
+  drain()
+  assert(explorationReads == 3 and ForeverLinkDB.last.exploration == before, "coalesce events and omit unchanged exploration")
+elseif scenario == "legacy-state-apis" then
+  local body = ForeverLinkDB.last.legacy.body
+  assert(body:find('"available":4,"earned":9,"max":16,"spent":5,"total":10', 1, true))
+  assert(body:find('"id":3,"max":3,"rank":1', 1, true), "node rank lost when spell info throws")
+  assert(createdFrames[1].events.TRAIT_TREE_CURRENCY_INFO_UPDATED, "currency events must refresh Legacy")
+  C_Traits.GetTreeCurrencyInfo = function() return {{traitCurrencyID = 4225, quantity = 5, spent = 5}} end
+  fire("TRAIT_TREE_CURRENCY_INFO_UPDATED")
+  drain()
+  assert(ForeverLinkDB.last.legacy.body:find('"available":5,"earned":10', 1, true), "currency update was missed")
+elseif scenario == "no-state-apis" then
+  assert(ForeverLinkDB.last["exploration.unavailable"] and ForeverLinkDB.last["legacy.unavailable"])
+end
 if scenario == "hearthstone" then
   assert(hearthReads == 1, "initial sync should read the hearthstone cooldown")
   assert(createdFrames[1].events.BAG_UPDATE_COOLDOWN and createdFrames[1].events.HEARTHSTONE_BOUND)
@@ -914,6 +994,12 @@ if scenario == "mail" then
   assert(mail:find('{"days":2.2500,"items":[[9001,2]],"kind":"system"}', 1, true), "older GetInboxItem order not read")
   assert(mail:find('{"cod":5000,"days":3,"kind":"player","returned":true}', 1, true), "COD letter missing")
   assert(mail:find('"unresolved":1', 1, true), "unresolved attachment not counted")
+  local auction = assert(ForeverLinkDB.last.auctionResults).body
+  assert(auction:find('"item":11174,"name":"Fixture Essence","pricePaid":1234,"quantity":2,"status":"bought"', 1, true),
+    "buyer invoice not recorded with amount paid")
+  assert(auction:find('"item":11176,"name":"Fixture Dust","quantity":1,"status":"bought"', 1, true),
+    "won mail without an invoice must leave the price unknown")
+  assert(not auction:find("PrivateSeller", 1, true) and not auction:find("Fixture Fake", 1, true), "purchase capture leaked other players")
   for _, private in ipairs({ "PrivatePlayerSender", "PrivateSubjectLine", "PrivateAltSubject", "PrivateSystemSubject",
     "Fixture Herald", "Fixture Auction House", "PrivateBuyer", "Mechanical Yeti" }) do
     assert(not mail:find(private, 1, true), "mail record leaked " .. private)
