@@ -1,4 +1,5 @@
 """Wire schemas for parsed WoW observations. New collector fields need an explicit opt-in."""
+import json
 import math
 import re
 
@@ -134,6 +135,57 @@ def action_slot(value):
     return project(value, schema)
 
 
+def achievement_text(value):
+    if isinstance(value, str) and len(value.encode('utf-8', errors='surrogatepass')) <= 512 \
+            and not re.fullmatch(r'Player-\d+-[0-9a-f]+', value, re.IGNORECASE):
+        return value
+    return DROP
+
+
+def achievement_quantity(value):
+    return value if type(value) in (int, float) and abs(value) < 2**53 else DROP
+
+
+def achievement_whole(value):
+    return value if type(value) is int and 0 <= value < 2**53 else DROP
+
+
+ACHIEVEMENT_CRITERION = fields(name=achievement_text, have=achievement_quantity, need=achievement_quantity)
+OPEN_ACHIEVEMENT = fields(id=lambda value: achievement_whole(value) if value else DROP,
+                          name=achievement_text, category=achievement_text,
+                          done=achievement_whole, total=achievement_whole, flags='criteriaTruncated')
+ACHIEVEMENTS = fields(numbers='completed total points', flags='openTruncated')
+
+
+def achievements(value):
+    result = project(value, ACHIEVEMENTS)
+    if result is DROP or not isinstance(value, dict) or not isinstance(value.get('open'), list):
+        return result
+    # Match the addon budget, including room for the wrapper and truncation flag.
+    remaining = 144 * 1024 - 256
+    result['open'] = []
+    for source in value['open']:
+        row = project(source, OPEN_ACHIEVEMENT)
+        if row is DROP or 'id' not in row:
+            continue
+        if len(result['open']) == 256:
+            result['openTruncated'] = True
+            break
+        criteria = source.get('criteria')
+        if isinstance(criteria, list):
+            row['criteria'] = [criterion for entry in criteria[:64]
+                               if (criterion := project(entry, ACHIEVEMENT_CRITERION)) is not DROP and criterion]
+            if len(criteria) > 64:
+                row['criteriaTruncated'] = True
+        size = len(json.dumps(row, ensure_ascii=False, separators=(',', ':')).encode('utf-8', errors='surrogatepass')) + 1
+        if size > remaining:
+            result['openTruncated'] = True
+            break
+        result['open'].append(row)
+        remaining -= size
+    return result
+
+
 SECTIONS = {
     'player': fields(numbers='region level money xp xpMax', strings='class race faction zone subzone', instance=INSTANCE,
                      name=lambda v: v if isinstance(v, str) and 0 < len(v) <= 64 and not re.search(r'[\x00-\x1f\x7f|]', v) else DROP),
@@ -176,7 +228,7 @@ SECTIONS = {
     'spellbook': fields(tabs=[fields(strings='name', spells=[fields(numbers='id rank', strings='name')])]),
     'pvp': fields(numbers='rank rankProgress weekHonor yesterdayHonor honor honorMax', strings='rankName',
                   honorableKills=fields(numbers='lifetime session yesterday week')),
-    'achievements': fields(numbers='completed total points'),
+    'achievements': achievements,
     'collections': fields(numbers='mounts companionPets battlePets toys'),
     'played': fields(numbers='totalSeconds levelSeconds'),
     'offers': fields(numbers='nextWeeklyReset', npcs=[fields(numbers='npc t since lvl', flags='full', q=[NUM])]),

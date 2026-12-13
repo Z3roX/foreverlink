@@ -301,9 +301,13 @@ if scenario == "basic" then
     return result
   end}
 end
-local criteriaTimers = 0
+local criteriaTimers, timed = 0, {}
 C_Timer = { After = function(delay, fn)
-  timers[#timers + 1] = fn
+  if scenario == "achievement-events" then
+    timed[#timed + 1] = { at = now + delay, run = fn }
+  else
+    timers[#timers + 1] = fn
+  end
   if delay == 30 then criteriaTimers = criteriaTimers + 1 end
 end, NewTicker = function() end }
 
@@ -467,6 +471,52 @@ if scenario == "basic" or scenario == "legacy-state-apis" then
     if index == 2 then return "Private criterion", 0, true, 1, 1 end
     if index == 3 then error("Criterion unavailable") end
     if index == 4 then return "Private criterion", 0, false, "bad quantity", 3 end
+  end
+end
+local achievementScans, achievementEarned, achievementHave, highestCriterion = 0, false, 0, 0
+if scenario == "achievement-events" or scenario == "achievement-size" then
+  local large = scenario == "achievement-size"
+  function GetTime() return now - 1796400000 end
+  if large then
+    ForeverLinkDB = { sinks = { whisper = true } }
+    function SendChatMessage(line) lines[#lines + 1] = line end
+  end
+  function GetCategoryList()
+    achievementScans = achievementScans + 1
+    return {1, 2, "bad category"}
+  end
+  function GetCategoryInfo(cat)
+    if cat == 1 then return "Eastern Kingdoms" end
+    return ("x"):rep(513)
+  end
+  function GetCategoryNumAchievements(cat)
+    if cat == 1 then return large and 100 or 3 end
+    if cat == 2 then return large and 0 or 1 end
+    error("Invalid category")
+  end
+  function GetAchievementInfo(cat, i)
+    if cat == 2 then return 901, ("x"):rep(513), 0, false end
+    if cat ~= 1 then return end
+    if large then return 70000 + i, "Fixture Achievement " .. i, 0, false end
+    if i == 1 then return 781, "Explore Stranglethorn Vale", 0, achievementEarned end
+    if i == 2 then return 902, "Fixture Earned", 0, true end
+    return 903, "Fixture No Criteria", 0, false
+  end
+  function GetAchievementNumCriteria(id)
+    if large then return 100 end
+    if id == 903 then error("Fixture criteria API error") end
+    return id == 781 and 3 or 0
+  end
+  function GetAchievementCriteriaInfo(id, i)
+    highestCriterion = math.max(highestCriterion, i)
+    if large then
+      local complete = i <= (id == 70001 and 30 or 36)
+      return ("荆"):rep(id == 70002 and 5 or 155) .. i, 0, complete, complete and 1 or 0, 1
+    end
+    assert(id == 781)
+    if i == 1 then return "Zul'Gurub", 0, false, achievementHave, 2 end
+    if i == 2 then return "Fixture Complete", 0, true, 1, 1 end
+    error("Fixture unreadable criterion")
   end
 end
 C_Container = {
@@ -804,6 +854,100 @@ local function drain() while #timers > 0 do local t = table.remove(timers, 1); t
 fire("ADDON_LOADED", "ForeverLink")
 fire("PLAYER_ENTERING_WORLD")
 drain()
+if scenario == "achievement-size" then
+  local body = assert(ForeverLinkDB.last.achievements).body
+  assert(#body <= 30 * 1024 and highestCriterion == 100)
+  local parts = 0
+  for _, line in ipairs(lines) do
+    if line:find(" achievements ", 1, true) then parts = parts + 1 end
+  end
+  assert(parts > 1 and parts <= 160)
+  assert(not body:find('"have":', 1, true) and not body:find('"need":', 1, true))
+  io.stderr:write("100 open achievements record: " .. #body .. " bytes\n")
+  io.write(table.concat(lines, "\n"), "\n")
+  return
+end
+if scenario == "achievement-events" then
+  local function advance(seconds)
+    now = now + seconds
+    while true do
+      table.sort(timed, function(a, b) return a.at < b.at end)
+      if not timed[1] or timed[1].at > now then return end
+      table.remove(timed, 1).run()
+    end
+  end
+  local function body() return assert(ForeverLinkDB.last.achievements).body end
+  advance(3)
+  assert(achievementScans == 1)
+  assert(body():find([[{"category":"Eastern Kingdoms","criteria":[{"have":0,"name":"Zul'Gurub","need":2}],"criteriaTruncated":true,"done":1,"id":781,"name":"Explore Stranglethorn Vale","total":3}]], 1, true))
+  assert(body():find([["id":903,"name":"Fixture No Criteria"]], 1, true))
+  assert(body():find([["criteria":[],"done":0,"id":901,"total":0]], 1, true))
+  assert(not body():find('Fixture Earned', 1, true) and not body():find('Fixture Complete', 1, true))
+  for _ = 1, 20 do
+    fire("CRITERIA_UPDATE")
+    fire("MAP_EXPLORATION_UPDATED")
+  end
+  achievementHave = 1
+  advance(29)
+  assert(achievementScans == 1)
+  advance(1)
+  assert(achievementScans == 2 and body():find('"have":1', 1, true))
+  achievementEarned = true
+  fire("ACHIEVEMENT_EARNED", 781)
+  advance(29)
+  assert(achievementScans == 2)
+  advance(1)
+  assert(achievementScans == 3 and not body():find('"id":781', 1, true))
+  fire("MAP_EXPLORATION_UPDATED")
+  SlashCmdList.FOREVERLINK("sync")
+  assert(achievementScans == 4)
+  advance(30)
+  assert(achievementScans == 4, "manual sync must satisfy pending refresh")
+  fire("PLAYER_ENTERING_WORLD", false, false)
+  advance(3)
+  assert(achievementScans == 4, "world transitions must not rescan the category list")
+  fire("PLAYER_ENTERING_WORLD", false, true)
+  advance(3)
+  assert(achievementScans == 5, "reload must refresh achievements")
+  local unchanged = ForeverLinkDB.last.achievements
+  fire("CRITERIA_UPDATE")
+  advance(30)
+  assert(achievementScans == 6 and ForeverLinkDB.last.achievements == unchanged,
+    "unchanged timer reads must not emit or replace the saved record")
+  fire("MAP_EXPLORATION_UPDATED")
+  fire("PLAYER_REGEN_DISABLED")
+  achievementEarned = false
+  achievementHave = 2
+  for _ = 1, 50 do fire("CRITERIA_UPDATE") end
+  advance(60)
+  SlashCmdList.FOREVERLINK("sync")
+  assert(achievementScans == 6 and ForeverLinkDB.last.achievements == unchanged)
+  fire("PLAYER_REGEN_ENABLED")
+  advance(1)
+  assert(achievementScans == 7 and body():find('"have":2', 1, true), "post-combat scans: " .. achievementScans .. " " .. body())
+  InCombatLockdown = function() return true end
+  fire("CRITERIA_UPDATE")
+  advance(60)
+  assert(achievementScans == 7)
+  InCombatLockdown = function() return false end
+  fire("PLAYER_REGEN_ENABLED")
+  advance(1)
+  assert(achievementScans == 8)
+
+  unchanged = ForeverLinkDB.last.achievements
+  handlers, timed = {}, {}
+  chunk("ForeverLink", addon)
+  fire("ADDON_LOADED", "ForeverLink")
+  fire("PLAYER_ENTERING_WORLD", false, true)
+  advance(3)
+  assert(achievementScans == 9 and ForeverLinkDB.last.achievements == unchanged,
+    "same-character reload must not republish an identical saved achievements record")
+  GetCategoryList = nil
+  SlashCmdList.FOREVERLINK("sync")
+  assert(body() == '{"completed":20,"points":100,"total":500}')
+  assert(not table.concat(lines, "\n"):find(" error 1/", 1, true))
+  return
+end
 if scenario == "pvp-location" then
   assert(ForeverLinkDB.last.pos.body:find('"instance":"Fixture Depths"', 1, true), "instance lost without a map")
   assert(not ForeverLinkDB.last.pos.body:find('"x":', 1, true), "instance coordinates were guessed")

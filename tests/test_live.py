@@ -2,6 +2,7 @@
 
 Run: python3 -m unittest tests/test_live.py  (needs luajit on PATH)
 """
+import io
 import json
 import os
 import shutil
@@ -220,6 +221,50 @@ class LiveTest(unittest.TestCase):
                 self.assertTrue(uploader.send(closed, b'{}', 'market'))
             self.assertEqual(send.call_count, 3)
             self.assertIsNone(uploader.send({'heartbeat': {'gameRunning': False}}, b'{}', 'market'))
+
+    def test_game_close_requires_confirmed_false_and_flushes_the_final_capture(self):
+        uploader = live.CloudUploader('https://fixture.example', lambda: 'x', self.dir / 'market', 30)
+        requests = []
+
+        def send(running, stamp):
+            state = {'version': 1, 'updatedAt': stamp, 'characters': {}, 'heartbeat': {'at': stamp}}
+            if running is not None:
+                state['heartbeat']['gameRunning'] = running
+            return uploader.send(state, b'{}', None)
+
+        def open_request(request, **kwargs):
+            if request.full_url.endswith('/live/status'):
+                return nullcontext(Mock(read=Mock(return_value=b'{}')))
+            requests.append(request)
+            return nullcontext(Mock(status=204, headers={'X-ForeverLink-Pull': '1'}))
+
+        with patch.object(uploader, 'open', side_effect=open_request), patch('live.time.monotonic') as clock:
+            clock.return_value = 10
+            self.assertTrue(send(True, 10))
+            clock.return_value = 40
+            self.assertTrue(send(None, 40))
+            self.assertTrue(uploader.was_active)
+            clock.return_value = 41
+            self.assertTrue(send(False, 41))
+
+        self.assertEqual([r.get_header('X-foreverlink-game-closed') for r in requests], [None, None, '1'])
+        self.assertNotIn('gameRunning', json.loads(requests[1].data)['heartbeat'])
+        self.assertIs(json.loads(requests[2].data)['heartbeat']['gameRunning'], False)
+        self.assertEqual(uploader.live_receipt, 3)
+
+    def test_outdated_close_is_reported_once_and_history_is_not_acknowledged(self):
+        uploader = live.CloudUploader('https://fixture.example', lambda: 'x', self.dir / 'market', 30)
+        uploader.was_active = uploader.adaptive = True
+        old = {'heartbeat': {'gameRunning': False, 'at': 10}, 'updatedAt': 10, 'farm': {'events': [{'key': 'fixture'}]}}
+        error = HTTPError(uploader.origin + '/live', 409, 'fixture', {}, io.BytesIO(b'{"error":"outdated_upload"}'))
+        with patch.object(uploader, 'open', side_effect=error) as send, patch('live.sys.stderr') as stderr:
+            self.assertIsNone(uploader.send(old, b'{}', None))
+            self.assertIsNone(uploader.send({**old, 'updatedAt': 20}, b'{}', None))
+        send.assert_called_once()
+        self.assertEqual(uploader.live_receipt, 0)
+        output = ''.join(call.args[0] for call in stderr.write.call_args_list)
+        self.assertEqual(output.count('outdated game-close capture'), 1)
+        self.assertIn('Pending history is kept locally', output)
 
     def state_from(self, text, chunks=1, **options):
         self.log.write_bytes(b'')
@@ -592,6 +637,55 @@ class LiveTest(unittest.TestCase):
         self.assertNotIn('criteria', uploaded[62031])
         self.assertEqual(uploaded[62012]['criteria'], [{'i': 1, 'id': 111544, 'done': False, 'have': 149, 'need': 150}])
         self.assertNotIn('PrivateCharacterName', json.dumps(upload))
+
+    def test_achievement_upload_bounds_and_projects_unfinished_criteria(self):
+        criteria = [{'name': '荆棘谷' if i else '界' * 513, 'have': i, 'need': 'bad', 'ignored': 'Private'}
+                    for i in range(70)]
+        capture = {'completed': 30, 'open': [None, {'id': 'invalid'},
+                   {'id': 781, 'name': 'Explore Stranglethorn Vale', 'category': '界' * 513,
+                    'done': 26, 'total': 27, 'criteria': criteria, 'ignored': 'Private'},
+                   *[{'id': 70000 + i} for i in range(300)]]}
+        state = {'currentCharacter': 'synth', 'characters': {'synth': {'sections': {'achievements': {'data': capture}}}}}
+
+        def uploaded():
+            return live.project_upload(state)['characters']['synth']['sections']['achievements']['data']
+
+        section = uploaded()
+        self.assertEqual(section['completed'], 30)
+        self.assertEqual(len(section['open']), 256)
+        self.assertTrue(section['openTruncated'])
+        row = section['open'][0]
+        self.assertEqual((row['id'], row['done'], row['total']), (781, 26, 27))
+        self.assertEqual(len(row['criteria']), 64)
+        self.assertTrue(row['criteriaTruncated'])
+        self.assertEqual(row['criteria'][0], {'have': 0})
+        self.assertEqual(row['criteria'][1], {'name': '荆棘谷', 'have': 1})
+        self.assertNotIn('category', row)
+        self.assertNotIn('Private', json.dumps(section))
+        capture['open'] = [{'id': i + 1, 'name': '界' * 170,
+                            'criteria': [{'name': '界' * 170, 'have': 0, 'need': 1}] * 64}
+                           for i in range(100)]
+        stress = uploaded()
+        self.assertLessEqual(len(json.dumps(stress, ensure_ascii=False, separators=(',', ':')).encode()), 144 * 1024)
+
+    def test_large_achievement_record_reassembles_from_whisper_chunks(self):
+        lines = addon_lines('achievement-size')
+        state = self.state_from(as_general_log(lines))
+        data = state.data['characters']['id-Hunterx']['sections']['achievements']['data']
+        self.assertEqual(len(data['open']), 100)
+        over_cap, at_cap = data['open'][:2]
+        self.assertEqual((over_cap['done'], over_cap['total']), (30, 100))
+        self.assertNotIn('criteria', over_cap)
+        self.assertTrue(over_cap['criteriaTruncated'])
+        self.assertEqual((at_cap['done'], at_cap['total'], len(at_cap['criteria'])), (36, 100, 64))
+        self.assertEqual(set(at_cap['criteria'][0]), {'name'})
+        self.assertTrue(any(row.get('criteriaTruncated') for row in data['open'][2:]))
+        parts = [line.split(maxsplit=6) for line in lines if ' achievements ' in line]
+        payload = ''.join(part[6] for part in parts).encode()
+        self.assertLessEqual(len(payload), 30 * 1024)
+        self.assertTrue(1 < len(parts) <= 160)
+        upload = live.project_upload(state.snapshot(include_market=False))
+        self.assertEqual(upload['characters']['id-Hunterx']['sections']['achievements']['data'], data)
 
     def test_item_level_survives_both_allowlists(self):
         st = self.state_from(as_general_log(addon_lines('basic')))

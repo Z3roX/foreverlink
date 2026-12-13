@@ -85,6 +85,7 @@ else {
   // The craft shopping-list recommendation changes only initialize.
   // The location routing sentence changes only initialize.
   // Tool-first numeric observations and the recent NPC damage guidance change only initialize.
-  assert.equal(hash, '43dacdba1de6c74ad074b53f9ff0cb4e74e5c54b5c30c82e438668348931b0aa')
+  // Unfinished achievement section guidance changes only initialize. Tools/list retains the same bytes.
+  assert.equal(hash, 'eb402c497f666d3b6abbde27ab1d73991be5f37d6e9f8f590eb55ac60e6526d4')
   console.log('Self-host and demo status, headers and response bytes match the expected wire contract.')
 }

@@ -23,9 +23,49 @@ jobs:
       - name: Check installer and Windows companion
         run: python -m unittest tests.test_installer tests.test_windows -v
       - name: Build the Windows helper
+        shell: pwsh
+        env:
+          PYINSTALLER_COMPILE_BOOTLOADER: '1'
+          PYINSTALLER_BOOTLOADER_WAF_ARGS: --check-c-compiler=msvc
         run: |
-          python -m pip install --require-hashes -r installer/requirements-build.txt
-          python -m PyInstaller --noconfirm installer/ForeverLink.spec
+          $PSNativeCommandUseErrorActionPreference = $true
+          $venv = Join-Path $env:RUNNER_TEMP 'foreverlink-build'
+          python -m venv $venv
+          $python = Join-Path $venv 'Scripts\python.exe'
+          & $python -m pip install --require-hashes -r installer/requirements-build-backend.txt
+          $log = Join-Path $env:RUNNER_TEMP 'foreverlink-bootloader-build.log'
+          & $python -m pip install --require-hashes -r installer/requirements-build.txt `
+            --no-build-isolation --no-cache-dir --no-binary=pyinstaller --verbose 2>&1 | Tee-Object -FilePath $log
+          if (!(Select-String -Path $log -Pattern 'Linking .*\brelease[\\/]run\.exe\b' -Quiet)) {
+            throw 'The PyInstaller build did not link the Windows release console bootloader.'
+          }
+          & $python -m PyInstaller --noconfirm installer/ForeverLink.spec
+      - name: Verify Windows executable version metadata
+        shell: pwsh
+        run: |
+          $version = (Get-Content -Raw data/helper-release.json | ConvertFrom-Json).version
+          $info = (Get-Item .\dist\ForeverLinkSetup.exe).VersionInfo
+          $expected = [ordered]@{
+            CompanyName = 'ForeverLink'
+            ProductName = 'ForeverLink'
+            FileDescription = 'ForeverLink Setup and helper'
+            FileVersion = $version
+            ProductVersion = $version
+            OriginalFilename = 'ForeverLinkSetup.exe'
+            LegalCopyright = 'Copyright (c) 2026 ForeverLink contributors'
+          }
+          $info | Select-Object -Property @($expected.Keys) | ConvertTo-Json
+          foreach ($field in $expected.Keys) {
+            if ($info.$field -cne $expected[$field]) {
+              throw "Unexpected version resource field $field."
+            }
+          }
+          $fileVersion = '{0}.{1}.{2}.{3}' -f $info.FileMajorPart, $info.FileMinorPart, $info.FileBuildPart, $info.FilePrivatePart
+          $productVersion = '{0}.{1}.{2}.{3}' -f $info.ProductMajorPart, $info.ProductMinorPart, $info.ProductBuildPart, $info.ProductPrivatePart
+          if ($fileVersion -ne "$version.0" -or $productVersion -ne "$version.0") {
+            throw "Unexpected fixed versions: file $fileVersion, product $productVersion."
+          }
+          Write-Output "Fixed versions: file $fileVersion, product $productVersion"
       - name: Smoke test the frozen helper
         shell: pwsh
         run: |

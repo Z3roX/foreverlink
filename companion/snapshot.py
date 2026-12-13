@@ -5,7 +5,7 @@ from character_context import character_matches, number, realm_key, text, load_g
 from knowledge_index import read_knowledge
 from questdb import item_catalog_names
 from name_catalog import locale_names
-from forever_config import DEFAULT_CONFIG, REPO_ROOT, discover, load_config, saved_body, saved_records
+from forever_config import DEFAULT_CONFIG, REPO_ROOT, discover, identity, load_config, saved_body, saved_records
 def parse(b, *, single_table=False):
  t=iter(x for x in re.findall(rb'"(?:\\.|[^"\\])*"|--[^\n]*|[\w.+-]+|[^\s]',b,re.S) if not x.startswith(b'--'))
  def advance():
@@ -322,6 +322,18 @@ def snapshot(config=None, player=None):
     if bank:
         character['bank'] = bank
     readiness = saved_readiness(forever, player)
+    if character['copper'] is not None:
+        if 'money' in c:
+            at = number(c.get('lastUpdate'))
+            character.update(cashSource='SavedVariables:BagBrother',
+                             cashAt=dt.datetime.fromtimestamp(at, dt.timezone.utc).isoformat()
+                             if 0 < at <= now + 60 else saved.get(alias + 'BagBrother'))
+        else:
+            # Use the selected character's cached player record, never the BagBrother file time.
+            character['cashSource'] = 'SavedVariables:ForeverLink identity'
+            recorded, at = identity(saved_dir, lambda _: forever)
+            if recorded and recorded.get('money') == cash and player.matches(recorded['name'], recorded['realm']) and 0 < at <= now + 60:
+                character['cashAt'] = dt.datetime.fromtimestamp(at, dt.timezone.utc).isoformat()
     if readiness:
         character['readiness'] = readiness
     if faction:

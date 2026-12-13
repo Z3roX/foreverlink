@@ -1,6 +1,6 @@
 import {englishQuest, englishStanding, factionName, placeName} from './name-catalog.mjs'
 import {blockedInstance, blockedQuest, classicOrigin, foreverRaids, gateBeforeOpen, instanceInfo, raidGateFor, raidSummary} from './forever-content.mjs'
-import { characterCash, characterCurrencies, feedStatus, englishItem, itemNames, pendingAuctionSales, priceBook, vendorFacts } from './live-tools.mjs'
+import { characterCashObservation, characterCurrencies, feedStatus, englishItem, itemNames, pendingAuctionSales, priceBook, vendorFacts } from './live-tools.mjs'
 import { gearUpgrades } from './gear-tools.mjs'
 import { primeQuestIndex, questAllowedFor } from './quest-tools.mjs'
 
@@ -66,7 +66,7 @@ function quote(book, item) {
 }
 
 function netWorth({snapshot, ctx, char, c, now, args, name, book}) {
-  const [cash, cashAt] = characterCash(snapshot, char, c)
+  const [cash, cashAt, cashSource] = characterCashObservation(snapshot, char, c)
   const houses = c?.sections?.auctions?.data?.houses || {}
   const active = Object.fromEntries(Object.entries(houses).filter(([, h]) => h.at <= now && h.at > now - 2 * DAY))
   const listings = Object.values(active).flatMap(h => h.items || [])
@@ -99,7 +99,7 @@ function netWorth({snapshot, ctx, char, c, now, args, name, book}) {
   return {
     as_of: latest(cashAt, ctx.saved_at?.bindings, ctx.saved_at?.ledger,
       ...Object.values(active).map(h => iso(h.at))),
-    cash_copper: copper(cash), cash_as_of: cashAt,
+    cash_copper: copper(cash), cash_as_of: cashAt, cash_source: cashSource,
     auctions_copper: copper(auctions), auctions_as_of: Object.fromEntries(Object.entries(houses).map(([k, h]) => [k, iso(h.at)])),
     inventory_copper: inventory, inventory_as_of: ctx.saved_at?.bindings ?? null,
     inventory: limit(items.sort((a, b) => b.value_copper - a.value_copper), args),
@@ -444,7 +444,7 @@ function nextSteps(view) {
 
 export function contextQuery(snapshot, live, toolName, args = {}, now = Date.now() / 1000, db = null, gear = null) {
   const char = snapshot?.characters?.find(c => c.context && (!args.id || args.id === c.id))
-  const id = char?.id ?? args.id ?? (toolName === 'income' ? live?.currentCharacter : undefined)
+  const id = char?.id ?? args.id ?? (['income', 'net_worth'].includes(toolName) ? live?.currentCharacter : undefined)
   const c = live?.characters?.[id]
   const currencies = toolName === 'net_worth' ? characterCurrencies(c) : undefined
   const balances = currencies ? {currencies} : {}
@@ -453,6 +453,13 @@ export function contextQuery(snapshot, live, toolName, args = {}, now = Date.now
   const feed = feedStatus(live, c, now)
   if (!char && toolName === 'attunements') {
     return {character: args.id ?? null, feed, ...attunements({ctx: {}, args, name: () => null, db, snapshot: snapshot ?? {}, now})}
+  }
+  if (!char && toolName === 'net_worth' && id === (snapshot?.characters?.[0]?.id ?? live?.currentCharacter)) {
+    const saved = snapshot?.characters?.find(row => row.id === id)
+    const [cash, at, source] = characterCashObservation(snapshot, saved, c)
+    if (cash !== null) return {character: id, status: 'known', feed, as_of: at, cash_copper: cash,
+      cash_as_of: at, cash_source: source, ...balances,
+      reason: 'Inventory and auction wealth need an owner character context snapshot.'}
   }
   if (!char) return {character: id ?? null, status: 'unknown', feed, as_of: null, ...balances, ...pending,
     reason: 'This tool needs an owner character context snapshot.'}

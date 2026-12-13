@@ -3,7 +3,7 @@
 -- Read-only: it never acts on the character, the auction house or other players.
 
 local ADDON_NAME, addon = ...
-local VERSION = "0.4.30"
+local VERSION = "0.4.31"
 local PREFIX = "FLK1"
 local CHUNK = 800        -- characters of payload per line (whisper sink uses 200)
 local session = string.format("%x", (time() % 1048576) * 1000 + math.random(0, 999))
@@ -206,12 +206,21 @@ local function emit(kind, payload, force)
     pending[kind] = true
     return
   end
+  local achievementRecord = kind == "achievements" or kind == "achievements.unavailable"
+  if achievementRecord and lastHash[kind] == nil then
+    local saved = db.last and db.last[kind]
+    if saved and saved.owner == characterKey() then lastHash[kind] = saved.body end
+  end
   if not force and lastHash[kind] == body then return end
   lastHash[kind] = body
   seq = seq + 1
   db.last = db.last or {}
   if kind == "pos" or kind == "pos.unavailable" then
     local previous = kind == "pos" and "pos.unavailable" or "pos"
+    db.last[previous], lastHash[previous] = nil, nil
+  end
+  if achievementRecord then
+    local previous = kind == "achievements" and "achievements.unavailable" or "achievements"
     db.last[previous], lastHash[previous] = nil, nil
   end
   if kind ~= "ahScan" and kind ~= "moneyLoot" and kind ~= "death" and kind ~= "combatIdentity" and kind ~= "threat" then
@@ -2179,13 +2188,6 @@ local function collectPvp()
   return nil, "no honor API"
 end
 
-local function collectAchievements()
-  local total, completed = api(GetNumCompletedAchievements)
-  local points = api(GetTotalAchievementPoints)
-  if completed ~= nil or points ~= nil then return { completed = completed, total = total, points = points } end
-  return nil, "no achievement counts"
-end
-
 local function readableAchievementValue(value, kind)
   return type(value) == kind and not api(issecretvalue, value)
 end
@@ -2196,6 +2198,114 @@ end
 
 local function achievementQuantity(value)
   if readableAchievementValue(value, "number") and math.abs(value) < 2^53 then return value end
+end
+
+local function achievementText(value)
+  if isPlainString(value) and #value <= 512 and not value:lower():match("^player%-%d+%-%x+$") then return value end
+end
+
+local function unfinishedCriteria(id, row)
+  local count = api(GetAchievementNumCriteria, id)
+  if not achievementNumber(count) then return end
+  local undone, undoneCount = {}, 0
+  row.done, row.total = 0, count
+  row.criteriaTruncated = count > 4096 or nil
+  for i = 1, math.min(count, 4096) do
+    local name, _, done, have, need = api(GetAchievementCriteriaInfo, id, i)
+    if not readableAchievementValue(done, "boolean") then
+      row.criteriaTruncated = true
+    elseif done then
+      row.done = row.done + 1
+    else
+      undoneCount = undoneCount + 1
+      if undoneCount <= 64 then
+        name, need = achievementText(name), achievementQuantity(need)
+        if name then
+          undone[#undone + 1] = { name = name, have = need ~= 1 and achievementQuantity(have) or nil,
+            need = need ~= 1 and need or nil }
+        else
+          row.criteriaTruncated = true
+        end
+      end
+    end
+  end
+  if undoneCount > 64 then
+    row.criteriaTruncated = true
+    return
+  end
+  row.criteria = {}
+  return undone
+end
+
+local function collectOpenAchievements(data)
+  local categories = api(GetCategoryList)
+  if not readableAchievementValue(categories, "table") or type(GetCategoryNumAchievements) ~= "function"
+    or type(GetAchievementInfo) ~= "function" then return end
+  -- Keep even the 197-byte worst-case UTF-8 whisper chunks below a quarter of
+  -- the companion's 768-part limit. Reserve the record wrapper and truncation flag.
+  local budget, bytes = 30 * 1024 - 256, #json(data) + 32
+  local open, details, seen = {}, {}, {}
+  local remainingReads = 4096
+  data.open = open
+  for _, cat in ipairs(categories) do
+    if achievementNumber(cat) then
+      local count = api(GetCategoryNumAchievements, cat, true)
+      local category = achievementText((api(GetCategoryInfo, cat)))
+      if not achievementNumber(count) then count = 0; data.openTruncated = true end
+      if count > remainingReads then data.openTruncated = true end
+      for i = 1, math.min(count, remainingReads) do
+        remainingReads = remainingReads - 1
+        local id, name, _, done = api(GetAchievementInfo, cat, i)
+        if achievementNumber(id) and id > 0 and readableAchievementValue(done, "boolean") and not done and not seen[id] then
+          if #open == 256 then data.openTruncated = true; break end
+          seen[id] = true
+          local row = { id = id, name = achievementText(name), category = category }
+          local criteria = unfinishedCriteria(id, row)
+          -- Reserve room for the separator and criteriaTruncated flag even when it isn't set yet.
+          local size = #json(row) + 26
+          if #open < 256 and bytes + size <= budget then
+            local index = #open + 1
+            open[index], details[id] = row, criteria
+            bytes = bytes + size
+          else
+            data.openTruncated = true
+          end
+        end
+      end
+    end
+    if remainingReads == 0 then data.openTruncated = true; break end
+    if #open == 256 and data.openTruncated then break end
+  end
+  -- Reserve all achievement summaries before spending the remaining bytes on details.
+  table.sort(open, function(a, b) return a.id < b.id end)
+  local detailOrder = {}
+  for _, row in ipairs(open) do
+    if details[row.id] and #details[row.id] > 0 then detailOrder[#detailOrder + 1] = row end
+  end
+  -- Fit small lists first so one large achievement cannot crowd out most useful details.
+  table.sort(detailOrder, function(a, b)
+    local left, right = #details[a.id], #details[b.id]
+    return left == right and a.id < b.id or left < right
+  end)
+  for _, row in ipairs(detailOrder) do
+    for _, criterion in ipairs(details[row.id]) do
+      local size = #json(criterion) + 1
+      if bytes + size > budget then row.criteriaTruncated = true; break end
+      row.criteria[#row.criteria + 1] = criterion
+      bytes = bytes + size
+    end
+  end
+end
+
+local function collectAchievements()
+  local total, completed = api(GetNumCompletedAchievements)
+  local points = api(GetTotalAchievementPoints)
+  local data = {
+    completed = achievementQuantity(completed), total = achievementQuantity(total), points = achievementQuantity(points),
+  }
+  collectOpenAchievements(data)
+  if next(data) then return data end
+  return nil, "no achievement counts or open achievements"
 end
 
 local function legacyChallenge(id)
@@ -2281,14 +2391,24 @@ local collectors = {
 }
 
 local schedule
+local lastAchievementScan
+local achievementCombat = false
+local function achievementLocked() return achievementCombat or api(InCombatLockdown) end
+local function achievementClock() return api(GetTime) or time() end
 local function run(kind)
   if kind == "mail" and not mailboxOpen then return end -- read only while the mailbox is open
+  if (kind == "achievements" or kind == "legacyChallenges") and achievementLocked() then
+    pending[kind] = true
+    return
+  end
+  if kind == "achievements" or kind == "legacyChallenges" then pending[kind] = nil end
   if kind == "legacy" then schedule("legacyChallenges", 5) end
   if (kind == "stats" or kind == "auras" or kind == "recipes" or kind == "spellbook" or kind == "travel" or kind == "actionbars" or kind == "macros")
     and api(InCombatLockdown) then
     pending[kind] = true
     return
   end
+  if kind == "achievements" then lastAchievementScan = achievementClock() end
   local ok, data, reason = pcall(collectors[kind])
   if not ok then
     -- Values can be restricted in combat on newer clients: retry afterwards.
@@ -2311,6 +2431,7 @@ local function run(kind)
     schedule("prices", 2) -- reagent and product prices for the recipes just read
     return
   end
+  -- Achievement timers only collect. emit compares the serialized content before writing.
   emit(kind, data, kind == "repair" or kind == "pvp")
   -- Item info loads on demand: read the equipment once more after the client has cached it.
   if kind == "equip" and equipLevelsMissing and not equipRetrying and C_Timer and C_Timer.After then
@@ -2323,11 +2444,22 @@ end
 local scheduled = {}
 schedule = function(kind, delay)
   if scheduled[kind] then return end
-  scheduled[kind] = true
-  C_Timer.After(delay or 0.5, function()
+  local function collect()
+    if scheduled[kind] ~= collect then return end
     scheduled[kind] = nil
     run(kind)
-  end)
+  end
+  scheduled[kind] = collect
+  C_Timer.After(delay or 0.5, collect)
+end
+
+local function scheduleAchievements(delay)
+  if achievementLocked() then
+    pending.achievements = true
+    return
+  end
+  local remaining = lastAchievementScan and 30 - (achievementClock() - lastAchievementScan) or 0
+  schedule("achievements", math.max(delay, remaining))
 end
 
 local honorFrames = {}
@@ -2442,9 +2574,12 @@ local function probe()
   print("|cff88ccffForeverLink|r probe sent: " .. token)
 end
 
-local function fullSync()
+local function fullSync(skipAchievements)
+  if not skipAchievements then scheduled.achievements = nil end
   for _, kind in ipairs({ "player", "pos", "equip", "rep", "talents", "legacy", "quests", "skills", "bags", "lockouts", "prices",
-    "stats", "pet", "auras", "meta", "actionbars", "macros", "spellbook", "pvp", "achievements", "collections" }) do run(kind) end
+    "stats", "pet", "auras", "meta", "actionbars", "macros", "spellbook", "pvp", "achievements", "collections" }) do
+    if kind ~= "achievements" or not skipAchievements then run(kind) end
+  end
   schedule("exploration", 2)
   if chardb.auctions then emit("auctions", {houses = chardb.auctions}) end
   if chardb.pendingAuctions then emitAuctionPending(time()) end
@@ -2559,7 +2694,7 @@ frame:SetScript("OnEvent", function(_, event, arg1, ...)
     db.sinks = db.sinks or { clog = true }
     if db.combatlog == nil then db.combatlog = true end
     for e in pairs(events) do pcall(frame.RegisterEvent, frame, e) end
-    for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED", "CHAT_MSG_LOOT", "CHAT_MSG_MONEY", "CHAT_MSG_SYSTEM", "PLAYER_DEAD",
+    for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "CHAT_MSG_LOOT", "CHAT_MSG_MONEY", "CHAT_MSG_SYSTEM", "PLAYER_DEAD",
       "UNIT_AURA", "UNIT_INVENTORY_CHANGED", "GET_ITEM_INFO_RECEIVED", "UNIT_PET", "UNIT_HAPPINESS", "UNIT_LEVEL", "UNIT_MAXHEALTH",
       "MAJOR_FACTION_RENOWN_LEVEL_CHANGED",
       "MERCHANT_SHOW", "TIME_PLAYED_MSG", "BANKFRAME_CLOSED", "UI_INFO_MESSAGE",
@@ -2583,15 +2718,25 @@ frame:SetScript("OnEvent", function(_, event, arg1, ...)
     emit("hello", { version = VERSION, build = select(4, api(GetBuildInfo)), sinks = activeSinks(), caps = capabilities(),
       chatLogging = LoggingChat and LoggingChat() or nil, combatLogging = LoggingCombat and LoggingCombat() or nil }, true)
     C_Timer.After(2, probe)
-    C_Timer.After(3, fullSync)
+    local initialEntry = arg1 == true or (...) == true or lastAchievementScan == nil
+    C_Timer.After(3, function() fullSync(not initialEntry) end)
     if not beating and C_Timer.NewTicker then
       -- Lets the companion tell "nothing changed" from "the log channel stopped".
       beating = true
       C_Timer.NewTicker(120, function() emit("beat", { t = time() }, true) end)
       C_Timer.NewTicker(10, posTick)
     end
+  elseif event == "PLAYER_REGEN_DISABLED" then
+    achievementCombat = true
+    if scheduled.achievements then
+      scheduled.achievements, pending.achievements = nil, true
+    end
   elseif event == "PLAYER_REGEN_ENABLED" then
-    for kind in pairs(pending) do pending[kind] = nil; schedule(kind, 0.2) end
+    achievementCombat = false
+    for kind in pairs(pending) do
+      pending[kind] = nil
+      if kind == "achievements" then scheduleAchievements(0.2) else schedule(kind, 0.2) end
+    end
     schedule("stats", 0.5)
     schedule("auras", 0.5)
     schedule("pet", 0.5)
@@ -2695,8 +2840,15 @@ frame:SetScript("OnEvent", function(_, event, arg1, ...)
       if event == "BANKFRAME_OPENED" then bankOpen = true end
       -- Bank bags and bank tabs report item moves through the generic bag events.
       if event == "BAG_UPDATE_DELAYED" and bankOpen then schedule("bank", 0.5) end
-      schedule(kind, kind == "legacyChallenges" and 30 or kind == "exploration" and 2 or kind == "recipes" and 1 or 0.5)
+      if kind == "achievements" then
+        scheduleAchievements(0.5)
+      else
+        schedule(kind, kind == "legacyChallenges" and 30 or kind == "exploration" and 2 or kind == "recipes" and 1 or 0.5)
+      end
       if event == "ACHIEVEMENT_EARNED" then schedule("legacyChallenges", 5) end
+      if (event == "CRITERIA_UPDATE" or event == "MAP_EXPLORATION_UPDATED") and type(GetCategoryList) == "function" then
+        scheduleAchievements(30)
+      end
       if event == "PLAYER_EQUIPMENT_CHANGED" then schedule("stats", 1); schedule("bags", 1) end
       if event == "CURRENCY_DISPLAY_UPDATE" then
         schedule("legacy")

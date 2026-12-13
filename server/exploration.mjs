@@ -1,4 +1,5 @@
 import catalog from '../data/exploration.json' with {type: 'json'}
+import {zoneAchievement} from './achievements.mjs'
 
 const maps = Object.entries(catalog.maps)
 const key = value => value.trim().toLowerCase().replaceAll('’', "'")
@@ -39,8 +40,11 @@ export function explorationDetail(character, section, lang) {
   })
   if (byZone && !selected) return {status: 'unknown', src, as_of: null,
     why: 'No map overlay catalog for that zone. Use section exploration for supported zone names and IDs.'}
-  if (byZone) return {...zones[0], src, as_of: zones[0].status === 'known' ? as_of : null,
-    atlas: catalog.atlas + '/' + selected[0]}
+  if (byZone) {
+    const achievement = zoneAchievement(character, selected[1])
+    return {...zones[0], src, as_of: zones[0].status === 'known' ? as_of : null,
+      atlas: catalog.atlas + '/' + selected[0], ...(achievement ? {achievement} : {})}
+  }
   return {status: zones.some(zone => zone.status === 'known') ? 'known' : 'unknown',
     zones, src, as_of, atlas: catalog.atlas}
 }

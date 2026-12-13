@@ -2,6 +2,7 @@ import {craftPageReferences, feedStatus, profName, sectionFreshness} from './liv
 import {referenceLookup, REFERENCE_SOURCE} from './reference-prices.mjs'
 import {needsCatalog, needsEquipmentNames} from './tool-query.mjs'
 import {isExplorationSection} from './exploration.mjs'
+import {isAchievementSection} from './achievements.mjs'
 
 // Fields with no capture time keep a null timestamp. Mixed calculations list their input feeds.
 const iso = value => {
@@ -22,7 +23,7 @@ const liveReads = {
   my_auctions: ['auctions', 'auctionPending', 'auctionResults', 'prices', 'ahScan'], income: ['auctionPending', 'auctionResults'],
   loadout_audit: ['actionbars', 'macros', 'spellbook', 'bags', 'talents', 'equip'],
   raid_ready: ['equip', 'bags', 'pet', 'stats', 'auras', 'rep', 'repair', 'lockouts'],
-  reputation_plan: ['rep', 'quests', 'bags', 'ahScan'], net_worth: ['bags', 'player', 'auctions', 'ahScan', 'meta'],
+  reputation_plan: ['rep', 'quests', 'bags', 'ahScan'], reputation: ['rep'], net_worth: ['bags', 'player', 'auctions', 'ahScan', 'meta'],
   summary: ['meta'],
   next_steps: ['quests', 'equip', 'rep'], gear_upgrades: ['equip', 'quests'], upgrade_per_gold: ['equip', 'ahScan'],
   quest_chain: ['quests', 'pos', 'offers'], dungeon_log: ['player', 'lockouts'],
@@ -44,8 +45,11 @@ export function evidenceFor(name, out, inputs, id, args, now = Date.now() / 1000
   const feed = out.feed ?? out.live?.feed ?? feedStatus(live, c, now)
   const freshness = kind => sectionFreshness(c, kind, feed.confirmedAt)
   const exploration = name === 'character' && isExplorationSection(args?.section)
-  const sectionOnly = name === 'character' && (exploration || ['bank', 'bags', 'mail', 'hearthstone', 'travel', 'location', 'pos', 'position', 'where'].includes(args?.section))
+  const achievements = name === 'character' && isAchievementSection(args?.section)
+  const sectionOnly = name === 'character' && (exploration || achievements || ['bank', 'bags', 'mail', 'hearthstone', 'travel', 'location', 'pos', 'position', 'where'].includes(args?.section))
   if (exploration && out.exploration?.as_of) put(out.exploration.src, out.exploration.as_of)
+  const achievementCapture = achievements ? out.achievements : out.exploration?.achievement
+  if (achievementCapture?.as_of) put(achievementCapture.src, achievementCapture.as_of, freshness('achievements'))
   const inventory = name === 'gear_upgrades' ? out.sources : ['character', 'craft_plan'].includes(name) ? out : null
   for (const kind of ['bank', 'bags', 'mail']) {
     const capture = inventory?.[kind]
@@ -94,9 +98,15 @@ export function evidenceFor(name, out, inputs, id, args, now = Date.now() / 1000
   if (inputs.armoryUsed) put('armory', inputs.armory?.as_of)
   if (inputs.referenceAsOf) put('TradeSkillMaster region prices', inputs.referenceAsOf)
   if (out.feed) put('live companion/heartbeat', live?.heartbeat?.at)
+  for (const row of [out, ...(name === 'summary' ? out.characters ?? [] : []), out.character]) {
+    if (row?.cash_source && row.cash_as_of) put(row.cash_source, row.cash_as_of)
+  }
+  if (name === 'reputation' && out.factions?.some(row => row.vendors?.some(vendor => vendor.locationSource === 'QuestieDB'))) {
+    put('QuestieDB', db?.as_of)
+  }
   const explicitTime = timeOf(out)
   const as_of = explicitTime ?? chronology([...rows.values()].map(r => r.as_of))[0] ?? null
-  const nameSources = !exploration && needsCatalog(name) && db?.names?.sources
+  const nameSources = !exploration && !achievements && needsCatalog(name) && db?.names?.sources
   if (nameSources && (args?.lang !== 'zh' || needsEquipmentNames.has(name))) {
     put(args?.lang === 'zh' ? 'Installed addon name catalog' : 'Installed addon English name catalog',
       chronology(Object.values(nameSources).flatMap(Object.values))[0])
@@ -128,6 +138,12 @@ export function buildToolResult(out, evidence, offset = 0, card = null, replacer
   let hasMore = false
   const encoder = new TextEncoder()
   const challenges = out.legacy?.challenges
+  // Preserve transaction fields on short pages as well as on full pages.
+  const saleRows = [...(out.crossHouse ?? []), ...(out.buyAndVendor?.items ?? []), ...(out.buyAtNeutralAndVendor?.items ?? []),
+    ...(out.listings ?? [])].filter(row => row?.deposit || row?.sellHouse === 'vendor')
+  const completeRows = new Set([...saleRows, ...saleRows.map(row => row.deposit).filter(Boolean),
+    ...Object.values(out.deposits ?? {}), ...(out.factions ?? []).flatMap(row => row.vendors ?? [])])
+  const achievementList = out.achievements?.open ?? out.achievements?.achievement?.criteria ?? out.exploration?.achievement?.criteria
   // Page candidates independently of the equipped items and enchant summary.
   const gearSlots = Array.isArray(out.slots) && (out.enchants || out.slots.some(slot => Array.isArray(slot.owned))) ? out.slots : []
   const upgradeLists = gearSlots.map(slot => slot.upgrades).filter(Array.isArray)
@@ -165,6 +181,13 @@ export function buildToolResult(out, evidence, offset = 0, card = null, replacer
       return {...data, src: data.src ?? 'ForeverLink/legacyChallenges', as_of, why}
     }
     if (Array.isArray(v)) {
+      // Open summaries and criteria inherit their group's source and timestamp.
+      if (v === achievementList) {
+        const start = offset ?? 0
+        if (v.length > start + cap) hasMore = true
+        if (start || hasMore) truncated = true
+        return v.slice(start, start + cap)
+      }
       if (gearPage?.has(v)) return gearPage.get(v).map(x => visit(x, inherited, cap, depth + 1))
       if (inventory.has(v)) return v.map(x => visit(x, inherited, cap, depth + 1))
       const pageable = !craft && offset !== null && !gearLists.length && depth === 1
@@ -183,10 +206,12 @@ export function buildToolResult(out, evidence, offset = 0, card = null, replacer
     const keys = Object.keys(v)
     let selected = keys
     if (cap === 1 && candidates.has(v)) selected = keys.filter(key => gearCandidateFields.has(key))
-    else if (depth > 1 && keys.length > cap && !inventory.has(v) && !candidates.has(v)) selected = keys.slice(0, cap)
+    else if (depth > 1 && keys.length > cap && !inventory.has(v) && !candidates.has(v) && !completeRows.has(v)) selected = keys.slice(0, cap)
     if (selected.length < keys.length) truncated = true
     const entries = selected.filter(k => k !== 'src' && k !== 'as_of' && k !== 'why').map(k => {
       // Item stat maps inherit the item's stamp. A follow-up call's arguments must remain valid input.
+      if (completeRows.has(v) && Array.isArray(v[k]) &&
+          ['hours', 'estimatedCopper', 'worstCaseIfExpiresCopper'].includes(k)) return [k, v[k]]
       if ((k === 'stats' && (v.item != null || v.id != null && v.slot != null) && object(v[k])) ||
           (k === 'args' && v === out.history)) return [k, v[k]]
       const localTime = iso(v[k.replace(/_copper$/, '') + '_as_of'])
@@ -308,7 +333,7 @@ export function buildToolResult(out, evidence, offset = 0, card = null, replacer
     }
     if (best) return best.result
   }
-  for (const cap of [64, 24, 8, 2]) {
+  for (const cap of achievementList ? [128, 64, 24, 8, 2] : [64, 24, 8, 2]) {
     if (gearLists.length) break
     truncated = false
     hasMore = false

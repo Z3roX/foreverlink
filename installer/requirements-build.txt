@@ -1,7 +1,7 @@
-# Wheels for the Windows x64 and macOS universal2 helper builds.
+# Windows builds PyInstaller from the sdist. macOS uses the universal2 wheel.
 pyinstaller==6.17.0 \
     --hash=sha256:4e446b8030c6e5a2f712e3f82011ecf6c7ead86008357b0d23a0ec4bcde31dac \
-    --hash=sha256:b019940dbf7a01489d6b26f9fb97db74b504e0a757010f7ad078675befc85a82
+    --hash=sha256:be372bd911392b88277e510940ac32a5c2a6ce4b8d00a311c78fa443f4f27313
 altgraph==0.17.5 \
     --hash=sha256:f3a22400bce1b0c701683820ac4f3b159cd301acab067c51c653e06961600597
 packaging==25.0 \

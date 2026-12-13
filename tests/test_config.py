@@ -138,7 +138,7 @@ class SetupTests(unittest.TestCase):
                     older = key_format.format(name='Ash', realm='Test Realm')
                     (saved / 'BagBrother.lua').write_text(
                         f'BrotherBags = {{ ["91"] = {{ ["{key}"] = {{ level=60, class="HUNTER", '
-                        f'faction=true, lastUpdate=100 }}, ["{older}"] = {{ level=20, class="MAGE" }} }} }}'
+                        f'faction=true, money=169700, lastUpdate=100 }}, ["{older}"] = {{ level=20, class="MAGE" }} }} }}'
                     )
                     (saved / 'ForeverLink.lua').write_text('ForeverLinkDB = { last = {} }')
                     for name, at in [('Oak', 300), ('Ash', 200)]:
@@ -157,6 +157,8 @@ class SetupTests(unittest.TestCase):
                     character, = snapshot(config, player)['characters']
                     self.assertEqual((character['id'], character['job'], character['level']), (player.id, 'HUNTER', 60))
                     self.assertIn('context', character)
+                    self.assertEqual((character['copper'], character['cashSource'], character['cashAt']),
+                                     (169700, 'SavedVariables:BagBrother', '1970-01-01T00:01:40+00:00'))
 
     def test_bagbrother_personal_bank_snapshot(self):
         from snapshot import snapshot

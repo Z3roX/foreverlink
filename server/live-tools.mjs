@@ -8,10 +8,12 @@ import {auctionPurchases} from './auction-purchases.mjs'
 import {craftShopping} from './craft-shopping.mjs'
 import {companionReleaseVersion, playerName} from './live-schema.mjs'
 import {legacyChallengeProgress} from './legacy-challenges.mjs'
+import {auctionDeposit, depositNote, saleCutPercent} from './auction-deposits.mjs'
+import {reputationVendors} from './reputation-vendors.mjs'
 import helperRelease from '../data/helper-release.json' with {type: 'json'}
 
-export const AH_CUT = 0.05 // Auctionator's Constants.AfterAHCut = 0.95; not yet confirmed for Forever
-const NEUTRAL_AH_CUT = 0.15 // goblin auction houses (Gadgetzan, Booty Bay, Everlook) in Classic
+export const AH_CUT = saleCutPercent.faction / 100
+const NEUTRAL_AH_CUT = saleCutPercent.neutral / 100
 const STALE_PRICE_DAYS = 3
 const HEARTBEAT_OK = 150 // live.py heartbeats every 60 s
 const ADDON_OK = 330 // ForeverLink beats every 120 s while the game runs
@@ -216,6 +218,7 @@ const addonUpdates = [
   ['0.4.28', 'Legacy talent progress and zone exploration'],
   ['0.4.29', 'Legacy challenges'],
   ['0.4.30', 'in-instance location, refreshed PvP rank, and live bag item names'],
+  ['0.4.31', 'unfinished achievement criteria'],
 ]
 
 // Sections only a newer addon writes. The saved hello record can predate the running addon (the helper
@@ -308,6 +311,10 @@ export function characterState(live, id, now = Date.now() / 1000, includeLoadout
       out[kind] = {...missing(c, kind), ...sectionMeta(unavailable, now)}
     } else if (sec) {
       out[kind] = {...sec.data, ...sectionMeta(sec, now), ...sectionFreshness(c, kind, out.feed.confirmedAt)}
+      if (kind === 'achievements') {
+        delete out.achievements.open
+        delete out.achievements.openTruncated
+      }
       if (kind === 'pet' && sec.data?.lastSeen && typeof sec.data.lastSeen === 'object') {
         const seen = sec.data.lastSeen
         out.pet.lastSeen = {...seen, seenAt: iso(seen.seenAt), ageSeconds: age(seen.seenAt, now)}
@@ -351,10 +358,11 @@ export function compareInstants(left, right) {
 export function characterCashObservation(snapshot, char, c) {
   const sources = [
     [char?.context?.money, char?.context?.saved_at?.bindings, 'SavedVariables:Syndicator'],
-    [char?.copper, snapshot?.savedUTC?.[char?.id.split('-')[0] + '-BagBrother'], 'SavedVariables:BagBrother'],
-    ...['bags', 'player'].map(k => {
+    [char?.copper, char?.cashSource ? char.cashAt : snapshot?.savedUTC?.[char?.id?.split('-')[0] + '-BagBrother'],
+      char?.cashSource ?? 'SavedVariables:BagBrother'],
+    ...['player', 'bags'].map(k => {
       const section = c?.sections?.[k]
-      return [section?.data?.money, iso(section?.eventTime), (section?.source || 'ForeverLink') + '/' + k, k]
+      return [section?.data?.money, iso(section?.eventTime ?? section?.lineTime), (section?.source || 'ForeverLink') + '/' + k, k]
     }),
   ].filter(([v]) => Number.isSafeInteger(v) && v >= 0).sort((a, b) => compareInstants(b[1], a[1]))
   const [cash, asOf, source, kind] = sources[0] ?? []
@@ -731,6 +739,7 @@ function myAuctions(live, snapshot, args, now, db) {
   const {houses, results, byHouse, postings, since} = ownAuctionData(live, id, c, snapshot, snapChar, now)
   const names = itemNames(c, snapChar, args, null, {...snapshot?.auctionItems?.itemNames, ...(zh(args) ? snapshot?.auctionItems?.itemNamesZh : {})})
   const name = (item, fallback) => zh(args) ? names[item] || fallback : englishItem(db, item, names[item], fallback, snapshot?.auctionItems?.itemNamesZh?.[item])
+  const facts = vendorFacts(c, snapChar, snapshot)
   const listings = Object.entries(houses).flatMap(([house, {at, items}]) => {
     const book = priceBook(c, snapshot, snapChar, now, house, items.map(r => r.item))
     return items.map(r => {
@@ -738,6 +747,7 @@ function myAuctions(live, snapshot, args, now, db) {
       const lowest = quote?.kind === 'lowest' && quote.house === house ? quote : null
       return {...r, house, name: zh(args) ? names[r.item] : name(r.item, r.name), observedAt: iso(at), lowest,
         vsLowestCopper: lowest && r.unitBuyout > 0 ? r.unitBuyout - lowest.copper : null,
+        deposit: auctionDeposit(facts[r.item]?.sell, house, r.quantity ?? null),
         warnings: warnings(r.item, quote)}
     })
   })
@@ -752,6 +762,7 @@ function myAuctions(live, snapshot, args, now, db) {
     accountPostingUnits: Object.fromEntries(Object.entries(postings).map(([item, rows]) =>
       [item, rows.filter(([at]) => at >= since && at <= now).reduce((sum, row) => sum + row[2], 0)]).filter(([, units]) => units)),
     recentPostings: recentPostings(postings, houses, results, since, now, name),
+    ...(listings.length ? {depositNote: depositNote + ' Estimates use the lot size. Remaining time does not identify the original posting duration.'} : {}),
     notes: 'Listed combines last seen open units and recorded outcomes. Sell-through uses resolved units. House attribution uses matching owned sightings. Timing estimates use matching account posts and the first inbox read. Market drops describe all listings at that house. recentPostings are the account\'s own posts (unit price in copper); house is set only when one house has a matching own listing or sale at that unit price.'}
 }
 
@@ -978,32 +989,46 @@ function vendorFlips(live, snapshot, args, now, db, reference) {
       const item = Number(key), vendorSellEach = facts[key]?.sell
       if (p.kind !== 'lowest' || !(vendorSellEach > p.copper)) continue
       const flags = warnings(item, p)
-      items.push({item, name: itemName(item), auctionEach: p.copper, kind: p.kind, house: p.house, vendorSellEach,
+      items.push({item, name: itemName(item), buyHouse: p.house, sellHouse: 'vendor', buyPrice: p.copper,
+        sellPrice: vendorSellEach, saleCutPercent: 0, saleCutCopper: 0, depositCopper: 0,
+        auctionEach: p.copper, kind: p.kind, house: p.house, vendorSellEach,
         profitEach: vendorSellEach - p.copper, unitsAtLowest: p.unitsAtLowest ?? null, source: p.source,
         seen: p.seen ?? p.day, warnings: flags, recommendBuy: flags.length === 0})
     }
     return {fullScanAt: iso(fullScan(c, snapshot, snapChar, house)?.at), itemsCompared: rows.length, found: items.length, items: rank(items)}
   }
-  const crossHouse = []
-  for (const [buy, sell, cut] of [[faction, neutral, NEUTRAL_AH_CUT], [neutral, faction, AH_CUT]]) {
+  const directions = []
+  for (const [buyHouse, sellHouse, buy, sell] of [['faction', 'neutral', faction, neutral], ['neutral', 'faction', neutral, faction]]) {
+    const direction = []
+    directions.push(direction)
+    const cut = saleCutPercent[sellHouse]
     for (const [key, p] of Object.entries(buy)) {
       const q = sell[key], item = Number(key)
-      if (p.kind !== 'lowest' || q?.kind !== 'lowest' || [p.house, q.house].includes(unknownHouse) || facts[key]?.bop) continue
-      const profitEach = Math.floor(q.copper * (1 - cut)) - p.copper
+      if (p.kind !== 'lowest' || q?.kind !== 'lowest' || p.house !== buyHouse || q.house !== sellHouse || facts[key]?.bop) continue
+      const saleCutCopper = Math.floor(q.copper * cut / 100)
+      const profitEach = q.copper - saleCutCopper - p.copper
       if (profitEach <= 0) continue
       const flags = [...warnings(item, p), ...warnings(item, q)]
       if (differs(p, q)) flags.push({item, code: 'source_disagreement', house: 'both'})
       const turnover = turnoverFor(own, item, q.house, now, reference?.soldPerDay(item, true))
-      crossHouse.push({item, name: itemName(item), profitEach, profitPerDayCopper: perDay(profitEach, turnover), ...turnover,
-        buy: p, sell: q, warnings: flags, recommendBuy: flags.length === 0})
+      direction.push({item, name: itemName(item), direction: buyHouse + '_to_' + sellHouse, buyHouse, sellHouse,
+        buyPrice: p.copper, sellPrice: q.copper, saleCutPercent: cut, saleCutCopper, profitEach,
+        deposit: auctionDeposit(facts[key]?.sell, sellHouse, 1, p.copper),
+        profitPerDayCopper: perDay(profitEach, turnover), ...turnover, buy: p, sell: q, warnings: flags, recommendBuy: flags.length === 0})
     }
   }
   // Resale needs buyers: rank by profit per day, rows without sales evidence after those with it, unit profit second.
   const byTurnover = rows => rows.sort((a, b) => Number(b.recommendBuy) - Number(a.recommendBuy) ||
     Number(b.profitPerDayCopper > 0) - Number(a.profitPerDayCopper > 0) ||
     Number(b.profitPerDayCopper == null) - Number(a.profitPerDayCopper == null) ||
-    (b.profitPerDayCopper ?? 0) - (a.profitPerDayCopper ?? 0) || b.profitEach - a.profitEach).slice(0, 60)
-  const resale = byTurnover(crossHouse)
+    (b.profitPerDayCopper ?? 0) - (a.profitPerDayCopper ?? 0) || b.profitEach - a.profitEach)
+  // Interleave the house-specific ranks so both directions can appear on the first page.
+  const [toNeutral, toFaction] = directions.map(rows => byTurnover(rows).slice(0, 30))
+  const resale = []
+  for (let index = 0; index < Math.max(toNeutral.length, toFaction.length); index++) {
+    if (toFaction[index]) resale.push(toFaction[index])
+    if (toNeutral[index]) resale.push(toNeutral[index])
+  }
   for (const row of resale) if (row.salesBasis === 'region_reference' || row.regionSoldPerDay != null) regionShown(row, row.item, reference)
   const plan = craftPlan(live, snapshot, {...args, sort: 'vendor'}, now, db)
   const crafts = plan.plans.filter(p => p.copper?.vendorProfitBuyingAll > 0).map(p => ({
@@ -1012,7 +1037,9 @@ function vendorFlips(live, snapshot, args, now, db, reference) {
     reagents: p.reagents, warnings: p.warnings, recommendBuy: p.warnings.length === 0}))
   return {character: id, buyAndVendor: list(faction, 'faction'), buyAtNeutralAndVendor: list(neutral, 'neutral'),
     crossHouse: resale, craftAndVendor: crafts, ...(reference?.used ? {regionReference: reference.summary()} : {}),
-    notes: 'Per-unit estimates in copper from observed listings. Vendor sales are immediate. Cross-house estimates include the sale cut and exclude deposits, and are ranked by profitPerDayCopper: profitEach times the turnover estimate at the selling house; null when there is no sales evidence.'}
+    directionNote: 'Use buyHouse and sellHouse as shown. Ask which direction only if the player did not specify it. Never swap the houses.',
+    depositNote: depositNote + ' Vendor sales have no auction deposit. Cross-house profitEach includes the sale cut and excludes the refundable deposit.',
+    notes: 'Per-unit estimates in copper from observed listings. Vendor sales are immediate. Each cross-house direction ranks by profitEach times the selling-house turnover estimate when sales evidence exists.'}
 }
 
 function talents(live, snapshot, args, now, db) {
@@ -1094,7 +1121,9 @@ function reputation(live, snapshot, args, now, db) {
     const faction = zh(args) ? f.name : factionName(snapshot, db, f.id, f.name)
     if (term && !(zh(args) ? [f.name] : [f.name, faction, f.id]).some(n => String(n).toLowerCase().includes(term))) return []
     const span = f.max != null && f.min != null ? f.max - f.min : null
+    const vendors = reputationVendors(f, faction, snapshot, db, zh(args))
     return [{faction, ...(f.group ? {group: groupName(f.group)} : {}),
+      ...(vendors.length ? {vendors} : {}),
       standing: (zh(args) ? undefined : englishStanding(f.standing)) ?? f.label ?? f.standing,
       progress: span ? {have: f.value - f.min, need: span, toNext: f.max - f.value} : null}]
   })
@@ -1513,7 +1542,7 @@ function craftPlan(live, snapshot, args, now, db, reference) {
     ...(mail ? {mail: mail.meta} : {}), // omitted when never read: craft answers sit near the response budget
     assumptions: {
       merchantDiscount: (d => d ? `${Math.round(d.fraction * 1000) / 10}% off merchant prices from ${d.from} ${d.rank}/${d.maxRank} (legacy tree), applied to vendor-bought reagents` : 'none detected')(vendorDiscount(c, db, args)),
-      auctionHouseCut: `${AH_CUT * 100}% of the sale price (Auctionator's constant; Forever's rate not yet confirmed)`,
+      auctionHouseCut: `${saleCutPercent.faction}% of the sale price at the faction house`,
       neutralAuctionHouse: 'Neutral prices use that house only. The sale cut is 15%. Reagents use the faction price book.',
       deposit: 'Excluded from estimates.',
       prices: 'Lowest prices are observed listings. Reference-only selling estimates carry low confidence and are excluded from profit comparisons.',

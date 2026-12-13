@@ -863,6 +863,7 @@ class CloudUploader(Uploader):
         self.socket, self.renew = socket, renew
         self.adaptive = False
         self.closing = False
+        self.rejected_close = None
         self.force_checkpoint = force_checkpoint
         self.checkpoint_due = False
         self.checkpoint_by = 0
@@ -944,14 +945,19 @@ class CloudUploader(Uploader):
         return False
 
     def send(self, state, market_body, market_digest):
-        from sync import paused_for, retry_after
+        from sync import http_detail, paused_for, retry_after
 
-        active = state.get('heartbeat', {}).get('gameRunning') is True
+        running = state.get('heartbeat', {}).get('gameRunning')
+        active = running is True
         history_pending = any(state.get(key, {}).get(rows) for key, rows in (
             ('farm', 'events'), ('combat', 'encounters')))
         if self.disabled or not (active or self.was_active or history_pending):
             return None
-        self.closing = not active and (self.was_active or history_pending)
+        # Unknown process status can happen during a handoff or when detection is unavailable.
+        # Cloud only accepts the expedited close path when the body explicitly says false.
+        self.closing = running is False and (self.was_active or history_pending)
+        if active:
+            self.rejected_close = None
         self.was_active = self.was_active or active
         now = time.monotonic()
         if now < self.retry_at or paused_for(self.pause):
@@ -986,6 +992,8 @@ class CloudUploader(Uploader):
                     self.send_market(market_body, market_digest)
                 return None
             content = without_clock(state)
+            if self.closing and content == self.rejected_close:
+                return None
             if not (requested or self.closing) and content == self.last_content and not market_changed and (
                     self.adaptive or time.time() - self.last_upload < HEARTBEAT_UPLOAD):
                 if self.checkpoint_due:
@@ -998,6 +1006,14 @@ class CloudUploader(Uploader):
                 self.send_market(market_body, market_digest)
                 return None
         except urllib.error.HTTPError as error:
+            if self.closing and error.code == 409 and error.url == self.origin + '/live':
+                http_detail(error)
+                if error.cloud_code == 'outdated_upload':
+                    self.rejected_close = content
+                    error.close()
+                    print('Cloud skipped an outdated game-close capture. Pending history is kept locally.',
+                          file=sys.stderr, flush=True)
+                    return None
             self.disabled = error.code == 401
             if error.code in (400, 415) and self.gzip:
                 self.gzip = False
@@ -1012,7 +1028,8 @@ class CloudUploader(Uploader):
             raise
         self.next_attempt = now + (max(self.interval, SLOW_INTERVAL) if slow else self.interval)
         if sent:
-            self.was_active = active
+            if running is not None:
+                self.was_active = active
             self.last_content = content
         return sent
 

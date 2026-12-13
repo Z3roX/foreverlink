@@ -809,7 +809,7 @@ export class CloudAccount extends DurableObject {
     if (!upload) return fail(400, 'invalid_upload', 'Check the upload document and the ForeverLink companion version.')
     const {kind, market, doc} = upload
     clean(doc)
-    if (final && doc.heartbeat?.gameRunning !== false) return fail(409, 'outdated_upload', 'Invalid game-close capture.')
+    if (final && doc.heartbeat?.gameRunning !== false) return fail(409, 'invalid_game_close', 'A game-close capture needs an explicit stopped-game heartbeat.')
     const state = this.#live()
     const saved = kind ? await state.putDocument(kind, doc) : await state.put(doc, market, {checkpoint})
     if (saved === false) return fail(409, 'outdated_upload', 'The upload conflicts with a newer capture or a different character.')

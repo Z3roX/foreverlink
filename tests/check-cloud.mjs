@@ -3661,11 +3661,24 @@ await test('active question changes the fallback cadence and a real game close c
     characters: {'fixture-a': {sections: {}}}}
   assert.equal((await f.put('/live', owner.upload_token, live)).headers.get('X-ForeverLink-Live-Interval'), '600')
   await f.mcp(tokens.access_token, 'tools/call', {name: 'character', arguments: {view: 'status'}})
-  assert.equal((await f.put('/live', owner.upload_token, live, {'X-ForeverLink-Game-Closed': '1'})).status, 409)
-  const done = await f.put('/live', owner.upload_token, {...live, heartbeat: {at, gameRunning: false}},
+  const invalid = await f.put('/live', owner.upload_token, live, {'X-ForeverLink-Game-Closed': '1'})
+  assert.equal(invalid.status, 409)
+  assert.equal((await invalid.json()).error, 'invalid_game_close')
+  const stale = await f.put('/live', owner.upload_token, {...live, updatedAt: at - 1,
+    heartbeat: {at: at - 1, gameRunning: false}}, {'X-ForeverLink-Game-Closed': '1'})
+  assert.equal(stale.status, 409)
+  assert.equal((await stale.json()).error, 'outdated_upload')
+  const final = {...live, heartbeat: {at, gameRunning: false}, characters: {'fixture-a': {sections: {
+    player: {eventTime: at, source: 'general.log', data: {money: 460000}},
+  }}}}
+  const done = await f.put('/live', owner.upload_token, final,
     {'X-ForeverLink-Game-Closed': '1'})
   assert.equal(done.status, 204)
   assert.equal(done.headers.get('X-ForeverLink-Live-Interval'), '30')
+  assert.equal(done.headers.get('X-ForeverLink-Live-Checkpoint'), '1')
+  const wealth = await (await f.mcp(tokens.access_token, 'tools/call',
+    {name: 'economy', arguments: {view: 'wealth', focus: 'cash'}})).json()
+  assert.equal(wealth.result.structuredContent.cash_copper, 460000)
   const answer = await (await f.mcp(tokens.access_token, 'tools/call', {name: 'character', arguments: {view: 'status'}})).json()
   assert.equal(answer.result.structuredContent.feed.status, 'game_closed')
   assert.equal(answer.result.structuredContent.feed.companionVersion, null)
@@ -3910,8 +3923,12 @@ await test('Cloud character views answer Legacy and zone exploration from the li
     {mapID: 1413, artID: 1, explored: []},
     {mapID: 1452, artID: 2185, explored: [123]},
   ]})
+  const achievements = capture({completed: 30, total: 111, points: 1, open: [
+    {id: 849, name: '探索菲拉斯', category: '卡利姆多', done: 15, total: 16,
+      criteria: [{name: '恐怖之岛', have: 0, need: 1, ignored: 'PrivateField'}]},
+  ]})
   const state = {version: 1, currentCharacter: 'fixture-a', updatedAt: at,
-    characters: {'fixture-a': {sections: {legacy, exploration}}}}
+    characters: {'fixture-a': {sections: {legacy, exploration, achievements}}}}
   assert.equal((await f.put('/live', owner.upload_token, state)).status, 204)
   const call = async (args = {}) => (await (await f.mcp(tokens.access_token, 'tools/call',
     {name: 'character', arguments: args})).json()).result
@@ -3927,6 +3944,14 @@ await test('Cloud character views answer Legacy and zone exploration from the li
   assert.deepEqual([feralas.explored, feralas.total, feralas.remaining], [15, 16, 1])
   assert.deepEqual(feralas.missing.map(({area, x, y}) => ({area, x, y})), [{area: 'Isle of Dread', x: 29.7, y: 79}])
   assert.equal(feralas.as_of, new Date(at * 1000).toISOString())
+  assert.equal(feralas.achievement.id, 849)
+  assert.equal(feralas.achievement.criteria[0].name, '恐怖之岛')
+  assert.doesNotMatch(JSON.stringify(feralas.achievement), /PrivateField/)
+  const progress = (await call({view: 'detail', section: 'achievements.Explore Feralas'})).structuredContent.achievements
+  assert.equal(progress.achievement.criteria[0].need, 1)
+  const open = (await call({view: 'detail', section: 'achievements'})).structuredContent.achievements.open
+  assert.equal(open[0].id, 849)
+  assert.equal(open[0].criteria, undefined)
   assert.equal((await read('菲拉斯', 'zh')).missing[0].area, '恐怖之岛')
   assert.equal((await read('1444')).zone, 'Feralas')
   assert.equal((await read('Durotar')).explored, 0)

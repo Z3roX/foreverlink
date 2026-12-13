@@ -1,7 +1,7 @@
 import {factionName, placeName} from './name-catalog.mjs'
 import {classicOrigin, guardForever} from './forever-content.mjs'
 import {relevantNews} from './forever-news.mjs'
-import {liveTools, liveToolNames, liveQuery, defaultCharacter, characterCashObservation, characterCurrencies, characterState, feedStatus, hearthstoneObservation, locationObservation, travelObservations, inventoryCapture, inventoryStamp, mailboxCapture, observedCharacterName, priceHistoryPointer, sectionFreshness, MAIL_UNREAD} from './live-tools.mjs'
+import {liveTools, liveToolNames, liveQuery, defaultCharacter, characterCashObservation, vendorFacts, characterCurrencies, characterState, feedStatus, hearthstoneObservation, locationObservation, travelObservations, inventoryCapture, inventoryStamp, mailboxCapture, observedCharacterName, priceHistoryPointer, sectionFreshness, MAIL_UNREAD} from './live-tools.mjs'
 import {inventoryLookup, inventoryNames, selectedStat} from './compact-reads.mjs'
 import {questTools, questChain} from './quest-tools.mjs'
 import {equipmentLoadout, gearTools, gearUpgrades, missingEquipment, upgradePerGold} from './gear-tools.mjs'
@@ -15,6 +15,8 @@ import {referenceLookup} from './reference-prices.mjs'
 import {raidRecord} from './live-schema.mjs'
 import {feedbackName, feedbackTool} from './feedback.mjs'
 import {explorationDetail, isExplorationSection} from './exploration.mjs'
+import {auctionDeposit, depositNote} from './auction-deposits.mjs'
+import {achievementDetail, isAchievementSection} from './achievements.mjs'
 
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 const iso = t => Number.isFinite(t) && t > 0 ? new Date(t * 1000).toISOString() : null
@@ -252,8 +254,8 @@ const classicViews = new Set(['whoami', 'character', 'summary', 'quest_chain', '
 export function executeTool(name, args, input, now = Date.now() / 1000) {
   const id = args.id ?? input.owner ?? defaultCharacter(input.live, input.snapshot)
   const compact = compactView(name, args)
-  const exploration = name === 'character' && isExplorationSection(args.section)
-  const news = !compact && !exploration && needsNews.has(name) ? relevantNews(input.news, input.snapshot, input.live, id, now,
+  const capturedProgress = name === 'character' && (isExplorationSection(args.section) || isAchievementSection(args.section))
+  const news = !compact && !capturedProgress && needsNews.has(name) ? relevantNews(input.news, input.snapshot, input.live, id, now,
     {since: args.since, instance: args.instance ?? args.where, spec: args.spec, limit: name === 'official_news' ? 12 : 3}) : null
   if (name === 'official_news') return {character: id ?? null, origin: 'blizzard-forums',
     ...news, status: news.changes.length ? 'known' : 'no_relevant_changes',
@@ -264,7 +266,7 @@ export function executeTool(name, args, input, now = Date.now() / 1000) {
   else delete input.referenceAsOf
   if (!compact && (applyArmory(name, out, input.armory, args) || (name === 'armory' && input.armory?.status === 'known'))) input.armoryUsed = true
   const result = guardForever(out) ?? {status: 'not_in_forever', forever_verified: false}
-  return {...result, ...(!exploration && (!compact || compact === 'cost') && classicViews.has(name) && !result.origin && result.status !== 'not_in_forever' ? classicOrigin : {}),
+  return {...result, ...(!capturedProgress && (!compact || compact === 'cost') && classicViews.has(name) && !result.origin && result.status !== 'not_in_forever' ? classicOrigin : {}),
     ...(news ? {recent_changes: news.changes} : {})}
 }
 
@@ -338,6 +340,7 @@ function queryTool(name, args, input, now, reference = null) {
     const liveChar = live?.characters?.[id]
     const field = args.section
     if (isExplorationSection(field)) return {id, exploration: explorationDetail(liveChar, field, args.lang)}
+    if (isAchievementSection(field)) return {id, achievements: achievementDetail(liveChar, field)}
     if (['location', 'pos', 'position', 'where'].includes(field)) {
       const where = locationObservation(liveChar, args, now, db)
       return where ? {id, location: where} : {id, status: 'unknown', value: null, why: 'No location capture is available yet'}
@@ -396,8 +399,11 @@ function queryTool(name, args, input, now, reference = null) {
       const out = d ? query(d, name, args) : {characters: [{id, job: player.class, level: player.level, copper: player.money}]}
       const characterName = observedCharacterName(current, d?.characters?.find(char => char.id === id))
       return {...out, characters: out.characters.map(char => {
-        const currencies = characterCurrencies(live?.characters?.[char.id])
-        return {...char, ...(currencies ? {currencies} : {}), ...(char.id === id && characterName ? {name: characterName} : {})}
+        const current = live?.characters?.[char.id]
+        const saved = d?.characters?.find(row => row.id === char.id)
+        const [cash, cashAt, cashSource] = characterCashObservation(d, saved, current)
+        const currencies = characterCurrencies(current)
+        return {...char, copper: cash, cash_as_of: cashAt, cash_source: cashSource, ...(currencies ? {currencies} : {}), ...(char.id === id && characterName ? {name: characterName} : {})}
       })}
     }
   }
@@ -408,12 +414,16 @@ function queryTool(name, args, input, now, reference = null) {
 
 // Auctionator's saved minimum when it has one, else the latest observed scan per house, by ID or exact name.
 function priceNow(d, live, args, now, db, reference) {
+  const character = d.characters?.find(row => row.id === args.id)
+  const facts = vendorFacts(live?.characters?.[args.id], character, d)
+  const deposits = item => Object.fromEntries(['faction', 'neutral'].map(house =>
+    [house, auctionDeposit(facts[item]?.sell, house)]))
   const saved = /^(gr:)?[0-9:]+$/.test(args.item ?? '') ? query(d, 'price', args) : null
   if (saved && saved.status !== 'unknown') {
     // The reference note follows the player's own price book for this item.
     const regionReference = reference && /^\d+$/.test(args.item)
       ? liveQuery(d, live, 'price_history', {...args, days: 1}, now, db, reference).regionReference : null
-    return {...saved, ...priceHistoryPointer(live, d, args, Number(args.item), now), ...(regionReference ? {regionReference} : {})}
+    return {...saved, ...(/^\d+$/.test(args.item) ? {deposits: deposits(Number(args.item)), depositNote} : {}), ...priceHistoryPointer(live, d, args, Number(args.item), now), ...(regionReference ? {regionReference} : {})}
   }
   const h = liveQuery(d, live, 'price_history', {...args, days: 1}, now, db, reference)
   if (!h.item) return {status: h.status, matches: h.matches ?? [], value: null,
@@ -425,6 +435,7 @@ function priceNow(d, live, args, now, db, reference) {
   }))
   const known = Object.values(houses).some(Boolean)
   return {item: h.item, name: h.name, status: known ? 'known' : 'unknown', houses, warnings: h.warnings ?? [],
+    deposits: deposits(h.item), depositNote,
     ...priceHistoryPointer(live, d, args, h.item, now),
     ...(h.regionReference ? {regionReference: h.regionReference} : {}),
     ...(known ? {} : {value: null, why: 'No auction observation for this item in either house.'})}

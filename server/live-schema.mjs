@@ -97,6 +97,42 @@ const mailRow = value => {
   return row
 }
 const actionSlot = shape({slot: number, type: oneOf('spell', 'item', 'macro'), id: number, name: text})
+const achievementEncoder = new TextEncoder()
+const achievementText = value => text(value) !== undefined && achievementEncoder.encode(value).byteLength <= 512 ? value : undefined
+const achievementQuantity = value => Number.isFinite(value) && Math.abs(value) < 2 ** 53 ? value : undefined
+const achievementCriterion = shape({name: achievementText, have: achievementQuantity, need: achievementQuantity})
+const openAchievement = shape({id: positive, name: achievementText, category: achievementText,
+  done: whole, total: whole, criteriaTruncated: boolean})
+const achievementTotals = shape({completed: number, total: number, points: number, openTruncated: boolean})
+
+function achievements(value) {
+  const result = achievementTotals(value)
+  if (!result || !Array.isArray(value.open)) return result
+  // Match the addon budget, including room for the wrapper and truncation flag.
+  let remaining = 144 * 1024 - 256
+  result.open = []
+  for (const source of value.open) {
+    const row = openAchievement(source)
+    if (!row?.id) continue
+    if (result.open.length === 256) {
+      result.openTruncated = true
+      break
+    }
+    if (Array.isArray(source.criteria)) {
+      row.criteria = source.criteria.slice(0, 64).map(achievementCriterion).filter(entry => entry && Object.keys(entry).length)
+      if (source.criteria.length > 64) row.criteriaTruncated = true
+    }
+    const size = achievementEncoder.encode(JSON.stringify(row)).byteLength + 1
+    if (size > remaining) {
+      result.openTruncated = true
+      break
+    }
+    result.open.push(row)
+    remaining -= size
+  }
+  return result
+}
+
 const sections = {
   player: shape({name: playerName, class: text, race: text, faction: text, region: number, level: number, money: number,
     zone: text, subzone: text, xp: number, xpMax: number,
@@ -147,7 +183,7 @@ const sections = {
   pet: shape({present: boolean, ...petFields, lastSeen: shape({seenAt: number, ...petFields})}),
   pvp: shape({honorableKills: shape({lifetime: number, session: number, yesterday: number, week: number}),
     rank: number, rankName: text, rankProgress: number, weekHonor: number, yesterdayHonor: number, honor: number, honorMax: number}),
-  achievements: shape({completed: number, total: number, points: number}),
+  achievements,
   collections: shape({mounts: number, companionPets: number, battlePets: number, toys: number}),
   played: shape({totalSeconds: number, levelSeconds: number}),
   beat: shape({t: number}),
@@ -377,7 +413,7 @@ const knowledge = shape({spells: list(shape({ids, name: text, nameZh: maybeText,
   raids: keyed(shape({items: ids})), petAbilities: keyed(list(shape({key: text, name: text, ranks: ids}))),
   encountersZh: names, sources: keyed(names)})
 const readiness = sectionRecords({equip: sections.equip, pet: sections.pet, stats: sections.stats})
-const savedCharacter = shape({id: characterId, name: text, job: maybeText, level: maybeNumber, copper: maybeNumber,
+const savedCharacter = shape({id: characterId, name: text, job: maybeText, level: maybeNumber, copper: maybeNumber, cashSource: oneOf('SavedVariables:BagBrother', 'SavedVariables:ForeverLink identity'), cashAt: text,
   race: maybeText, faction: maybeText, equipment: list(savedSlot), bags: inventory, bank: inventory,
   questieCompleted: nullable(ids), savedRecipes: nullable(savedRecipes), market: nullable(characterId),
   auctionMarket: nullable(characterId), postingAccount: characterId, context: savedContext, readiness})
