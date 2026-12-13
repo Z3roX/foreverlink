@@ -84,6 +84,8 @@ class OperationsTests(unittest.TestCase):
                 error.close()
 
     def test_socket_protocol_delivers_the_requested_document_and_acknowledges_history(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from queue import Queue
         from types import SimpleNamespace
         from unittest.mock import Mock, patch
         import json
@@ -92,25 +94,26 @@ class OperationsTests(unittest.TestCase):
         frames = SimpleNamespace(OPCODE_CLOSE=8, OPCODE_TEXT=1)
         session = LiveSocket('https://fixture.invalid', lambda: 'synthetic-token', None)
         session.running.set()
-        messages = iter([(1, b'{"type":"pull","id":"capture"}'), (1, b'{"type":"ack","id":"capture","ok":true}'), (8, b'')])
-
-        def receive(**_options):
-            if not session.requests.empty():
-                self.assertEqual(session.requested(), 'capture')
-                session.responses.put(('capture', {'version': 1}, 42))
-                raise Timeout
-            return next(messages)
-
-        class Timeout(Exception):
-            pass
+        incoming, sent = Queue(), Queue()
+        incoming.put((1, b'{"type":"pull","id":"capture"}'))
 
         socket = Mock()
-        socket.recv_data.side_effect = receive
-        with patch('live_socket.websocket', SimpleNamespace(ABNF=frames, WebSocketTimeoutException=Timeout)):
-            session.session(socket)
-        self.assertEqual(json.loads(socket.send.call_args.args[0]),
-                         {'type': 'live', 'id': 'capture', 'doc': {'version': 1}})
-        self.assertEqual(session.acks.get_nowait(), (42, False, 0))
+        socket.recv_data.side_effect = lambda **_options: incoming.get()
+        socket.send.side_effect = sent.put
+        socket.abort.side_effect = lambda: incoming.put((8, b''))
+        with patch('live_socket.websocket', SimpleNamespace(ABNF=frames, WebSocketException=OSError)), \
+                ThreadPoolExecutor() as pool:
+            worker = pool.submit(session.session, socket)
+            try:
+                session.wait_for_capture(1)
+                self.assertEqual(session.requested(), 'capture')
+                session.respond('capture', {'version': 1}, 42)
+                self.assertEqual(json.loads(sent.get(timeout=1)), {'type': 'live', 'id': 'capture', 'doc': {'version': 1}})
+                incoming.put((1, b'{"type":"ack","id":"capture","ok":true}'))
+                self.assertEqual(session.acks.get(timeout=1), (42, False, 0))
+            finally:
+                incoming.put((8, b''))
+                worker.result(timeout=2)
 
     def test_history_outbox_keeps_more_than_a_live_window_and_retries_after_restart(self):
         from history_outbox import HistoryOutbox

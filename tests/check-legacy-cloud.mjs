@@ -75,6 +75,7 @@ else {
   // The character detail hearthstone and travel sections and their guidance change only tools/list in both fixtures.
   // Collapsing the card when a tool result carries no card changes only the widget resource read.
   // Feedback adds one descriptor and one instructions sentence, changing only tools/list and initialize.
-  assert.equal(hash, '9e6cbb1bab58ad786330954258da05f6d04e06691fe6db9518ca12226c99a1b6')
+  // Compact selectors and the inventory view change initialize and tools/list.
+  assert.equal(hash, '86777450c5704852410feb07a780687158c24c4cdc8002034ecff23699e27b82')
   console.log('Self-host and demo status, headers and response bytes match the expected wire contract.')
 }

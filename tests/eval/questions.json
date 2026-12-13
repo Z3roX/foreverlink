@@ -1188,5 +1188,217 @@
         }
       }
     ]
+  },
+  {
+    "id": 64,
+    "question": "How much gold do I have on hand?",
+    "calls": [
+      {
+        "tool": "economy",
+        "view": "wealth",
+        "args": {
+          "focus": "cash"
+        }
+      }
+    ],
+    "facts": [
+      {
+        "path": "cash_copper",
+        "equals": 1500000
+      }
+    ]
+  },
+  {
+    "id": 65,
+    "question": "我身上有多少金币？",
+    "calls": [
+      {
+        "tool": "economy",
+        "view": "wealth",
+        "args": {
+          "focus": "cash"
+        }
+      }
+    ],
+    "facts": [
+      {
+        "path": "cash_copper",
+        "equals": 1500000
+      }
+    ]
+  },
+  {
+    "id": 66,
+    "question": "What is my ranged crit?",
+    "calls": [
+      {
+        "tool": "character",
+        "view": "detail",
+        "args": {
+          "section": "stats",
+          "stat": "rangedCrit"
+        }
+      }
+    ],
+    "facts": [
+      {
+        "path": "value",
+        "equals": 19.25
+      }
+    ]
+  },
+  {
+    "id": 67,
+    "question": "我的远程暴击率是多少？",
+    "calls": [
+      {
+        "tool": "character",
+        "view": "detail",
+        "args": {
+          "section": "stats",
+          "stat": "rangedCrit"
+        }
+      }
+    ],
+    "facts": [
+      {
+        "path": "value",
+        "equals": 19.25
+      }
+    ]
+  },
+  {
+    "id": 68,
+    "question": "Do I have enough hit for a raid boss?",
+    "calls": [
+      {
+        "tool": "readiness",
+        "view": "raid",
+        "args": {
+          "focus": "hit"
+        }
+      }
+    ],
+    "facts": [
+      {
+        "path": "totalPercent",
+        "equals": 6.5
+      }
+    ]
+  },
+  {
+    "id": 69,
+    "question": "打团本首领，我的命中够吗？",
+    "calls": [
+      {
+        "tool": "readiness",
+        "view": "raid",
+        "args": {
+          "focus": "hit"
+        }
+      }
+    ],
+    "facts": [
+      {
+        "path": "totalPercent",
+        "equals": 6.5
+      }
+    ]
+  },
+  {
+    "id": 70,
+    "question": "Can I make a Greater Fire Protection Potion, and what does one cost?",
+    "calls": [
+      {
+        "tool": "economy",
+        "view": "craft",
+        "args": {
+          "focus": "cost",
+          "item": "Greater Fire Protection Potion"
+        }
+      }
+    ],
+    "facts": [
+      {
+        "path": "reagentCostCopper",
+        "equals": 400
+      },
+      {
+        "path": "canCraftFromBags",
+        "equals": 4
+      }
+    ]
+  },
+  {
+    "id": 71,
+    "question": "我能做强效火焰防护药水吗？做一瓶要多少钱？",
+    "calls": [
+      {
+        "tool": "economy",
+        "view": "craft",
+        "args": {
+          "focus": "cost",
+          "item": "强效火焰防护药水",
+          "lang": "zh"
+        }
+      }
+    ],
+    "facts": [
+      {
+        "path": "reagentCostCopper",
+        "equals": 400
+      },
+      {
+        "path": "canCraftFromBags",
+        "equals": 4
+      }
+    ]
+  },
+  {
+    "id": 72,
+    "question": "How much Bruiseweed do I have across my bags, bank and mailbox, and what is the latest price?",
+    "calls": [
+      {
+        "tool": "economy",
+        "view": "inventory",
+        "args": {
+          "item": "Bruiseweed"
+        }
+      }
+    ],
+    "facts": [
+      {
+        "path": "observedTotal",
+        "equals": 18
+      },
+      {
+        "path": "quote.copper",
+        "equals": 200
+      }
+    ]
+  },
+  {
+    "id": 73,
+    "question": "我背包、银行和邮箱里一共有多少跌打草？最新价格是多少？",
+    "calls": [
+      {
+        "tool": "economy",
+        "view": "inventory",
+        "args": {
+          "item": "跌打草",
+          "lang": "zh"
+        }
+      }
+    ],
+    "facts": [
+      {
+        "path": "observedTotal",
+        "equals": 18
+      },
+      {
+        "path": "quote.copper",
+        "equals": 200
+      }
+    ]
   }
 ]

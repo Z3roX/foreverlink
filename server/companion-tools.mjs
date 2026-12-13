@@ -3,6 +3,7 @@ import {blockedInstance, classicOrigin, foreverRaids, gateBeforeOpen, instanceIn
 import { characterCash, characterState, defaultCharacter, feedStatus, itemNames, profName } from './live-tools.mjs'
 import {equipmentLoadout} from './gear-tools.mjs'
 import {ENCHANT_RULE} from './enchant-effects.mjs'
+import {statCaptures} from './compact-reads.mjs'
 
 const tool = (name, title, description, properties = {}) => ({
   name, title, description,
@@ -251,17 +252,37 @@ function observedDurability(data) {
     low: tracked.filter(i => i.percent < 50)} : null
 }
 
-function observedHit(data, ratingOnly = false) {
+function hitComponents(data) {
   const hitModifier = Number.isFinite(data?.hitModifier) ? data.hitModifier : null
   const rangedHitRatingBonus = Number.isFinite(data?.ratingBonus?.rangedHit) ? data.ratingBonus.rangedHit : null
-  if (!(ratingOnly ? rangedHitRatingBonus !== null : hitModifier !== null)) return null
   // The two APIs do not overlap: GetHitModifier excludes hit rating, as on the game's own paper doll.
   const itemHitPercent = Number.isFinite(data?.itemHitPercent) ? data.itemHitPercent : null
   const totalPercent = Math.round(((hitModifier ?? 0) + (rangedHitRatingBonus ?? 0) + (itemHitPercent ?? 0)) * 100) / 100
-  return {hitModifier, rangedHitRatingBonus, itemHitPercent, totalPercent,
-    note: itemHitPercent === null
+  return {hitModifier, rangedHitRatingBonus, itemHitPercent, totalPercent}
+}
+
+function observedHit(data, ratingOnly = false) {
+  const hit = hitComponents(data)
+  if ((ratingOnly ? hit.rangedHitRatingBonus : hit.hitModifier) === null) return null
+  return {...hit,
+    note: hit.itemHitPercent === null
       ? 'totalPercent = hitModifier + rangedHitRatingBonus. Gear "+X% hit" equip effects were not captured by this addon version and are missing from the total. Against raid bosses, also apply the weapon-skill penalty shown on the skill tab.'
       : 'totalPercent = hitModifier (talents) + rangedHitRatingBonus (hit rating) + itemHitPercent (gear "+X% hit" equip effects). Against raid bosses, also apply the weapon-skill penalty shown on the skill tab.'}
+}
+
+function hitOnly(current, saved) {
+  const captures = statCaptures(current, saved)
+  const caveat = 'Apply the weapon skill penalty against raid bosses; the required hit depends on the target and weapon skill.'
+  for (const capture of captures) {
+    const hit = hitComponents(capture.data)
+    const missing = [hit.hitModifier, hit.rangedHitRatingBonus, hit.itemHitPercent].filter(value => value === null).length
+    if (missing === 3) continue
+    return {status: missing ? 'partial' : 'known', ...hit, src: capture.src, as_of: capture.as_of,
+      note: 'Hit is talents + ranged hit rating bonus + gear hit effects. ' +
+        (missing ? 'Missing components are excluded from the observed subtotal. ' : '') + caveat}
+  }
+  return {status: 'unknown', totalPercent: null, hitModifier: null, rangedHitRatingBonus: null, itemHitPercent: null,
+    src: captures[0]?.src ?? null, as_of: captures[0]?.as_of ?? null, note: caveat}
 }
 
 function raidReady({snapshot, live, c, char, id, args, now, base, names, db}) {
@@ -425,6 +446,7 @@ export function companionQuery(snapshot, live, name, args = {}, now = Date.now()
   const id = options.owner ?? snapshot?.characters?.find(c => c.context)?.id ?? defaultCharacter(live, snapshot)
   const char = snapshot?.characters?.find(c => c.id === id)
   const c = live?.characters?.[id]
+  if (name === 'raid_ready' && args.focus === 'hit') return hitOnly(c, char)
   const base = {character: id, feed: feedStatus(live, c, now)}
   const names = itemNames(c, char, args, null,
     {...snapshot?.auctionItems?.itemNames, ...(args.lang === 'en' ? {} : snapshot?.auctionItems?.itemNamesZh)})

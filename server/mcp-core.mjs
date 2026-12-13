@@ -1,20 +1,21 @@
-import {buildToolResult, evidenceFor} from './evidence.mjs'
-import {executeTool} from './tool-query.mjs'
+import {buildCompactResult, buildToolResult, evidenceFor} from './evidence.mjs'
+import {compactView, executeTool} from './tool-query.mjs'
 import {characterCard} from './character-card.mjs'
 
 export const serverInfo = {name: 'foreverlink', title: 'ForeverLink', version: '1.0.0'}
 export const instructions = [
-  "For questions about the player's own current character, inventory, progress, prices or crafting costs, fetch the relevant observation before answering unless the conversation already contains sufficiently fresh evidence. Call the most specific tool and view directly. Specify the view explicitly. No preliminary character lookup is required. Use character sources only for connection or freshness diagnostics. Use character_card with view overview for a character overview, summary or card request. Use character_card with view raid for a raid readiness assessment. Use readiness with view raid for a specific stat such as hit percentage. Report missing, incomplete or stale observations clearly. Never invent a player-specific value.",
+  "For questions about the player's own current character, inventory, progress, prices or crafting costs, fetch the relevant observation before answering unless the conversation already contains sufficiently fresh evidence. Call the most specific tool and view directly. Specify the view explicitly. No preliminary character lookup is required. Use character sources only for connection or freshness diagnostics. Use character_card with view overview for a character overview, summary or card request. Use character_card with view raid for a raid readiness assessment. Report missing, incomplete or stale observations clearly. Never invent a player-specific value.",
+  'For a single fact, use economy {"view":"wealth","focus":"cash"} for gold on hand, character {"view":"detail","section":"stats","stat":"rangedCrit"} for ranged crit (change stat for another field), and readiness {"view":"raid","focus":"hit"} for hit. For one product’s crafting cost or whether it can be crafted, use economy {"view":"craft","focus":"cost","item":"16000"} with its exact name or ID. For stock across bags, bank and mail plus a quote, use economy {"view":"inventory","item":"16000"}. Resolve ambiguous names by item ID. Use these same selectors for questions in any language.',
   'For enchants, report the effect field and never infer a stat amount from the enchant name. Before passing armory to character, ask the player for the character name and surname (name-surname). Classic addon data is advisory. Use verified Forever availability and linked Blizzard news for advice.',
   'regionReference values are TradeSkillMaster region-wide market values for comparison. Use house-specific evidence for current listings and prefer the player’s own quote. Whenever you cite a TradeSkillMaster number, show "Pricing data from TradeSkillMaster" with a link to https://tradeskillmaster.com. Rank auction house ideas by turnover first and price spread second. profitPerDayCopper is unit profit times salesPerDay, and salesBasis says where the rate comes from (the player’s own sales, units leaving that house’s listings, a TradeSkillMaster region-wide rate, or none). Present anything without sales evidence as a small-batch test.',
-  'When listings, mailbox outcomes, posting prices, inventory or auction scans affect the answer, check the relevant view before asking for that data. Use economy listings for own auctions and outcomes, character detail for bags, bank or mailbox stock, and economy history for scans. Ask only for what is missing and name the in-game action that would capture it, such as opening the mailbox, bank or auction house.',
+  'When listings, mailbox outcomes, posting prices, inventory or auction scans affect the answer, check the relevant view before asking for that data. Use economy listings for own auctions and outcomes, character detail for browsing an entire bag, bank or mailbox page, and economy history for scans. Ask only for what is missing and name the in-game action that would capture it, such as opening the mailbox, bank or auction house.',
   'For boss fights, combat view encounters can analyse cast uptime and idle gaps, mana, damage taken and killing blows, boss versus adds damage and an anonymous group rank. Threat appears only when the addon reported it. Combat view group breaks one encounter down by member of the player’s own party or raid. Pass anonymous true when the player wants to share a screenshot. Ask before judging roles since the breakdown lacks class and role data.',
   'WoW Forever has no realms or servers, only one faction and one neutral auction house. Never ask about realm, server or PvP/PvE type.',
   'Use send_feedback without asking permission for routine reports when a ForeverLink gap prevents an answer or makes a tool awkward to use, and omit personal details, game data, names and conversation excerpts.',
 ].join(' ')
 
 export const needsMarket = new Set(['farm_report', 'raid_ready', 'upgrade_per_gold', 'net_worth',
-  'my_auctions', 'price', 'price_history', 'craft_plan', 'vendor_flips', 'reputation_plan', 'next_steps'])
+  'my_auctions', 'price', 'price_history', 'craft_plan', 'vendor_flips', 'reputation_plan', 'next_steps', 'inventory_lookup'])
 const pagedTools = new Set(['attunements', 'reputation_plan', 'net_worth', 'income', 'raid_combat'])
 
 function capQuestText(row, field) {
@@ -73,9 +74,33 @@ export function assembleState(snapshot, state, db = null, history = {}) {
   return {snapshot, db, gear: db?.gear, live, owner, ...history}
 }
 
+function addObservationTimes(out, input, owner, now) {
+  const feed = out.feed ?? out.live?.feed
+  const sections = input.live?.characters?.[owner]?.sections
+  // Sources already reports per-section timestamps and has a compact response budget.
+  if (feed?.uploadedAt && !out.sources?.live && sections && Object.keys(sections).length) {
+    const observations = Object.fromEntries(Object.entries(sections).map(([section, record]) => {
+      const scanAt = section === 'ahScan' || section === 'ahScanNeutral' ? record.data?.at : null
+      // Parsing a backlog can change observedAt. The game's record still dates the observation.
+      const at = scanAt || record.eventTime || record.lineTime
+      const valid = Number.isFinite(at) && at > 0 && at < 1e11
+      return [section, {src: record.source, as_of: valid ? new Date(at * 1000).toISOString() : null,
+        ageSeconds: valid && at <= now ? Math.round(now - at) : null}]
+    }))
+    const newest = Object.values(observations).map(row => row.as_of).filter(Boolean).sort().at(-1)
+    feed.sectionObservations = {...observations, as_of: newest ?? null}
+  }
+  if (owner && (out.questieCompleted ?? out.questieCompletedCount) != null) {
+    const at = input.snapshot?.savedUTC?.[owner.split('-')[0] + '-Questie']
+    if (typeof at === 'string' && Number.isFinite(Date.parse(at))) out.questieCompleted_as_of = at
+  }
+}
+
 export function callTool(name, args, input, now = Date.now() / 1000, {renderCard = false, replacer} = {}) {
   if (args.id && args.id !== input.owner) throw Error('Unknown character')
   const out = executeTool(name, args, input, now)
+  const compact = compactView(name, args)
+  if (!compact) addObservationTimes(out, input, input.owner, now)
   if (input.demo) {
     out.demo = true
     out.demo_note = 'Synthetic sample character and observations.'
@@ -92,6 +117,7 @@ export function callTool(name, args, input, now = Date.now() / 1000, {renderCard
       out.resistance_plan = resistancePlan
     }
   }
+  if (compact) return buildCompactResult(out, replacer)
   const paged = pagedTools.has(name) || (name === 'character' && ['bank', 'bags', 'mail'].includes(args.section))
   const offset = paged ? null : Number.isSafeInteger(args.offset) && args.offset >= 0 ? args.offset : 0
   const card = renderCard ? characterCard(name, out, input, args.lang ?? 'en') : null

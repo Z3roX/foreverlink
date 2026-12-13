@@ -1240,7 +1240,7 @@ def run(game, origin, state_file, interval=0.5, once=False, *, player=None, toke
                     # The event outbox carries history deltas. Only the checkpoint needs the full recent ring.
                     capture['characters'] = {cid: {k: v for k, v in rows.items() if k != 'events'}
                                              for cid, rows in capture['characters'].items()}
-                    live_socket.responses.put((capture_id, project_upload(capture), watermark))
+                    live_socket.respond(capture_id, project_upload(capture), watermark)
             if state.changed:
                 snap = state.snapshot(include_market=False)
                 market = state.market_snapshot()
@@ -1314,7 +1314,10 @@ def run(game, origin, state_file, interval=0.5, once=False, *, player=None, toke
                     state.changed = False
             if once:
                 return state
-            time.sleep(interval)
+            if live_socket:
+                live_socket.wait_for_capture(interval)
+            else:
+                time.sleep(interval)
     finally:
         if live_socket:
             live_socket.stop()

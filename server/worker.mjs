@@ -1,5 +1,5 @@
 import {assembleState, callTool, instructions, serverInfo} from './mcp-core.mjs'
-import {loadCatalog, query, resolveTool, toolNames, tools} from './tool-query.mjs'
+import {compactArgumentError, compactScalar, compactView, loadCatalog, query, resolveTool, toolNames, tools} from './tool-query.mjs'
 import {cardResources, readCardResource, returnsCharacterCard} from './character-card.mjs'
 import {iconResponse, serverIcons} from './icons.mjs'
 import {loadArmory} from './armory.mjs'
@@ -168,14 +168,16 @@ export async function dispatchMcp(m, origin, env, demo, format, {metric, saveFee
     }
     const name = resolveTool(m.params?.name, args)
     if (!name) return reply({error: {code: -32602, message: 'Unknown tool or view'}})
-    const renderCard = returnsCharacterCard(m.params.name)
+    const problem = compactArgumentError(name, args)
+    if (problem) return reply({error: {code: -32602, message: problem}})
+    const renderCard = !compactView(name, args) && returnsCharacterCard(m.params.name)
     try {
       if (demo) result = callTool(name, args, demo.state, demo.now, {renderCard})
       else if (env.LIVE) result = await liveStub(env).callTool(name, args, {renderCard})
       else {
         const [snapshot, catalog] = await Promise.all([
           env.DATA.get('latest', 'json'),
-          (renderCard || loadCatalog(name)) ? env.DATA.get('catalog', 'json') : null,
+          (renderCard || (!compactScalar(name, args) && loadCatalog(name))) ? env.DATA.get('catalog', 'json') : null,
         ])
         const armory = await loadArmory(name, args, {
           read: () => env.DATA.get('armory', 'json'), write: value => env.DATA.put('armory', JSON.stringify(value)),

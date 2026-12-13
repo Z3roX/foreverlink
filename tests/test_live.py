@@ -41,6 +41,64 @@ class LiveTest(unittest.TestCase):
         self.dir = Path(tempfile.mkdtemp())
         self.log = self.dir / 'General.log'
 
+    def test_cloud_pull_wakes_an_idle_capture_loop_and_socket_writer(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from queue import Empty, Queue
+        from threading import Event
+        from types import SimpleNamespace
+
+        class ReceiveTimeout(Exception):
+            pass
+
+        frames = SimpleNamespace(OPCODE_CLOSE=8, OPCODE_TEXT=1)
+        incoming, sent = Queue(), Queue()
+        capture_idle, socket_reading, stop = Event(), Event(), Event()
+        socket = Mock()
+        socket.getstatus.return_value = 101
+        socket.settimeout.side_effect = lambda value: setattr(socket, 'timeout', value)
+        socket.timeout = 3
+
+        def receive(**_options):
+            socket_reading.set()
+            try:
+                return incoming.get(timeout=socket.timeout)
+            except Empty:
+                raise ReceiveTimeout
+
+        def close(*_args, **_kwargs):
+            incoming.put((frames.OPCODE_CLOSE, b''))
+
+        socket.recv_data.side_effect = receive
+        socket.send.side_effect = lambda body: sent.put((time.monotonic(), json.loads(body)))
+        socket.abort.side_effect = socket.close.side_effect = close
+        ws = SimpleNamespace(ABNF=frames, create_connection=Mock(return_value=socket),
+                             WebSocketTimeoutException=ReceiveTimeout,
+                             WebSocketException=OSError, WebSocketBadStatusException=OSError)
+        with patch('live_socket.websocket', ws), \
+                patch.object(live, 'make_alias', return_value=(fake_alias, self.dir)), \
+                patch.object(live, 'game_running', return_value=True), \
+                patch.object(live.CloudUploader, 'send', side_effect=lambda *_: capture_idle.set()), \
+                ThreadPoolExecutor() as pool:
+            worker = pool.submit(live.run, self.dir, 'https://fixture.invalid', self.dir / 'live.json',
+                                 player=Mock(id='fixture', region='US'), token='synthetic-token',
+                                 cloud_interval=30, stop_capture=stop.is_set)
+            try:
+                self.assertTrue(capture_idle.wait(2))
+                self.assertTrue(socket_reading.wait(2))
+                # Let the capture loop enter its normal idle wait before injecting the pull.
+                time.sleep(0.025)
+                started = time.monotonic()
+                incoming.put((frames.OPCODE_TEXT, b'{"type":"pull","id":"fixture"}'))
+                finished, response = sent.get(timeout=2)
+                elapsed_ms = (finished - started) * 1000
+                self.assertEqual(response['id'], 'fixture')
+                print(f'Synthetic idle pull to socket send: {elapsed_ms:.2f} ms')
+                self.assertLessEqual(elapsed_ms, 50)
+                self.assertEqual(socket.recv_data.call_count, 2)
+            finally:
+                stop.set()
+                worker.result(timeout=2)
+
     def test_status_throttle_does_not_delay_a_live_upload(self):
         uploader = live.CloudUploader('https://fixture.example', lambda: 'x', self.dir / 'market', 30,
                                       pause=self.dir / 'http-pause', socket=Mock(connected=False))

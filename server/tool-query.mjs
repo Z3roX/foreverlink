@@ -1,7 +1,8 @@
 import {factionName, placeName} from './name-catalog.mjs'
 import {classicOrigin, guardForever} from './forever-content.mjs'
 import {relevantNews} from './forever-news.mjs'
-import {liveTools, liveToolNames, liveQuery, defaultCharacter, characterCurrencies, characterState, englishItem, hearthstoneObservation, travelObservations, inventoryCapture, itemNames, mailboxCapture, MAIL_UNREAD} from './live-tools.mjs'
+import {liveTools, liveToolNames, liveQuery, defaultCharacter, characterCashObservation, characterCurrencies, characterState, englishItem, hearthstoneObservation, travelObservations, inventoryCapture, itemNames, mailboxCapture, MAIL_UNREAD} from './live-tools.mjs'
+import {inventoryLookup, selectedStat} from './compact-reads.mjs'
 import {questTools, questChain} from './quest-tools.mjs'
 import {equipmentLoadout, gearTools, gearUpgrades, upgradePerGold} from './gear-tools.mjs'
 import {contextTools, contextToolNames, contextQuery} from './context-tools.mjs'
@@ -44,6 +45,10 @@ const armoryTool = {
 }
 
 const legacy = [newsTool, armoryTool, ...snapshotTools, ...liveTools, ...questTools, ...gearTools, ...contextTools, farmTool, ...companionTools]
+const inventoryTool = {name: 'inventory_lookup', inputSchema: {properties: {
+  id: {type: 'string'}, lang: {type: 'string', enum: ['en', 'zh']},
+  item: {type: ['integer', 'string'], description: 'Item ID or exact English or Chinese name for inventory and price views. With craft and focus cost, identifies the exact crafted product.'},
+}}}
 const groups = {
   character: {question: 'Reads the player’s own WoW Forever character data: a summary with captured currencies, data sources and capture times, detail with crit and other stats, bags, bank, mailbox and equipment, live status, talents, the Hunter pet (pet abilities with ranks, pet bar autocast, pet talents, and the last pet seen when it is dismissed) and PvP status. Character overview and card requests use character_card with view overview. The armory view reads the public official Armory page for the character linked at sign-in. Pass armory as name-surname to look up another public character for one call. ForeverLink saves only a rate-limit timestamp for that lookup. The Armory updates only after logout and has no bags, bank, quests, auctions, currencies or live state. Equipped enchants include their verified effect.', title: 'Character', views: {
     sources: 'whoami', overview: 'summary', detail: 'character', status: 'live_status', talents: 'talents', pvp: 'pvp_status', armory: 'armory',
@@ -56,7 +61,7 @@ const groups = {
   }},
   economy: {question: 'Reads gold and currency balances, net worth, income, observed auction prices and price history, the player’s own auction listings and posting prices, vendor flips, and crafting plans with reagent costs, sales-rate estimates and enchant effects. Prices and reagents can also carry TradeSkillMaster region-wide reference prices beside the player’s own observations.', title: 'Gold & economy', views: {
     wealth: 'net_worth', income: 'income', price: 'price', history: 'price_history',
-    listings: 'my_auctions', flips: 'vendor_flips', craft: 'craft_plan',
+    listings: 'my_auctions', flips: 'vendor_flips', craft: 'craft_plan', inventory: 'inventory_lookup',
   }},
   activity: {question: 'Reads recent farming sessions with income per location, and dungeon runs.', title: 'Play activity', views: {
     farm: 'farm_report', dungeon: 'dungeon_log',
@@ -69,24 +74,36 @@ const groups = {
 }
 const viewHelp = {
   sources: 'diagnose connection and data freshness', overview: 'read the captured character summary and currency balances',
-  detail: 'read a section such as stats for melee or ranged crit, travel for teleports, hearthstone, equipment, bags, bank or mail',
+  detail: 'for one stat pass section stats and stat, for example rangedCrit, meleeCrit or resistances.fire. Also reads travel, hearthstone, equipment, bags, bank or mail',
   status: 'check addon and companion status', talents: 'read talents and pet abilities',
   pvp: 'read honor and PvP rank', armory: 'read the public Armory profile',
   quests: 'find quests ready to turn in and remaining objectives', chain: 'trace a specific quest chain',
   attunements: 'check attunements and access keys', standing: 'read current faction rank and points to the next rank',
   reputation: 'plan how to farm faction reputation with turn-ins and materials', next: 'find next steps by zone',
   news: 'read relevant official Blizzard changes', upgrades: 'find item-level upgrades and ownership (use slot and perSlot to narrow)',
-  value: 'rank auction upgrades by gain per gold', wealth: 'read gold, currencies and estimated net worth',
+  value: 'rank auction upgrades by gain per gold', wealth: 'for gold on hand pass focus cash. Omit focus for currencies and estimated net worth',
   income: 'read income and expenses', price: 'read the last observed item price',
   history: 'check the current or stale quote by auction house (use days: 1 for a current quote)',
   listings: 'check own listings, mailbox outcomes and posting prices', flips: 'check vendor flips and turnover',
-  craft: 'calculate full reagent cost and remaining purchase cost for a recipe',
+  craft: 'for one product pass focus cost and item (exact name or ID). Omit focus for detailed reagents and profit',
+  inventory: 'count one exact item across bags, bank and mail and read its latest own quote or a dated regional reference',
   farm: 'review farming income by location', dungeon: 'review dungeon runs and lockouts',
-  raid: 'read total hit percentage and its components, and prepare for a raid',
+  raid: 'for hit only pass focus hit. Omit focus for full raid preparation',
   loadout: 'audit abilities, bars, macros and ammo', encounters: 'review own completed fights',
   group: 'break down one completed fight by group member', recipes: 'list profession ranks and learned recipes',
 }
 const byName = new Map(legacy.map(t => [t.name, t]))
+byName.set(inventoryTool.name, inventoryTool)
+const selectors = {
+  character: {stat: {type: 'string', description: 'One captured stat key or dot path, e.g. rangedCrit or resistances.fire. Use view detail and section stats.'}},
+  economy: {focus: {type: 'string', enum: ['cash', 'cost'], description: 'cash for wealth; cost for craft with an exact item.'}},
+  readiness: {focus: {type: 'string', enum: ['hit'], description: 'hit with view raid for just the hit components and boss caveat.'}},
+}
+const compactDescriptions = {
+  character: ' For one stat use detail with section stats and stat, e.g. rangedCrit.',
+  economy: ' For cash use wealth with focus cash. For one product use craft with focus cost and item. For item counts across bags, bank and mail plus a quote use inventory with item.',
+  readiness: ' For hit alone use raid with focus hit.',
+}
 const cardViews = {overview: 'summary', raid: 'raid_ready'}
 const cardTitle = 'Character card'
 const cardDescriptor = {
@@ -100,9 +117,10 @@ const cardDescriptor = {
   annotations: {title: cardTitle, readOnlyHint: true, destructiveHint: false, openWorldHint: false},
 }
 const readTools = Object.entries(groups).map(([name, {question, title, views}]) => ({
-  name, title, description: question,
+  name, title, description: question + (compactDescriptions[name] ?? ''),
   inputSchema: {type: 'object', additionalProperties: false, properties: {
     ...Object.assign({}, ...Object.values(views).map(v => byName.get(v).inputSchema.properties)),
+    ...selectors[name],
     view: {type: 'string', enum: Object.keys(views),
       description: Object.keys(views).map(view => view + ': ' + viewHelp[view]).join('. ')},
     offset: {type: 'integer', minimum: 0},
@@ -112,7 +130,67 @@ const readTools = Object.entries(groups).map(([name, {question, title, views}]) 
 })).concat(cardDescriptor)
 export const toolNames = [...readTools.map(tool => tool.name), feedbackName]
 export const tools = [...readTools, feedbackTool(toolNames)]
-const toolViews = Object.fromEntries(readTools.map(({name, inputSchema}) => [name, inputSchema.properties.view.enum]))
+// The cached sources response keeps its original tool summary. New selectors live in tools/list.
+const toolViews = Object.fromEntries(readTools.map(({name, inputSchema}) =>
+  [name, inputSchema.properties.view.enum.filter(view => view !== 'inventory')]))
+
+export function compactView(name, args) {
+  if (name === 'inventory_lookup') return 'inventory'
+  if (name === 'character' && args.section === 'stats' && args.stat != null) return 'stat'
+  if (name === 'net_worth' && args.focus === 'cash') return 'cash'
+  if (name === 'raid_ready' && args.focus === 'hit') return 'hit'
+  if (name === 'craft_plan' && args.focus === 'cost') return 'cost'
+  return null
+}
+
+export const compactScalar = (name, args) => ['cash', 'stat', 'hit'].includes(compactView(name, args))
+
+const corrections = {
+  cash: ['economy', {view: 'wealth', focus: 'cash'}],
+  cost: ['economy', {view: 'craft', focus: 'cost', item: '16000'}],
+  hit: ['readiness', {view: 'raid', focus: 'hit'}],
+  stat: ['character', {view: 'detail', section: 'stats', stat: 'rangedCrit'}],
+  inventory: ['economy', {view: 'inventory', item: '2453'}],
+}
+const correction = kind => `Try ${corrections[kind][0]} ${JSON.stringify(corrections[kind][1])}.`
+const compactArguments = {
+  cash: ['focus'], hit: ['focus'],
+  stat: ['section', 'stat', 'armory', 'region'],
+  cost: ['focus', 'item', 'recipe', 'quantity', 'profession', 'includeLocationBound'],
+  inventory: ['item'],
+}
+
+export function compactArgumentError(name, args) {
+  const kind = compactView(name, args)
+  // Cached clients could supply irrelevant properties from the grouped schema, including item.
+  // Validate combinations only when the call uses a new selector or the new inventory view.
+  if (!kind) {
+    if (args.stat != null) return 'stat selects one field in character detail stats. ' + correction('stat')
+    if (args.focus != null) return 'Use a focus that applies to the selected view. ' +
+      (typeof args.focus === 'string' && ['cash', 'hit', 'cost'].includes(args.focus)
+        ? correction(args.focus) : ['cash', 'hit', 'cost'].map(correction).join(' '))
+    return null
+  }
+  const allowed = ['view', 'id', 'lang', ...compactArguments[kind]]
+  const extra = Object.keys(args).filter(key => !allowed.includes(key))
+  if (extra.length) {
+    const example = extra.includes('item') ? 'inventory' : kind
+    return `Unsupported argument for ${kind}: ${extra.join(', ')}. ` + correction(example)
+  }
+  if ((kind === 'inventory' || kind === 'cost') &&
+      !(Number.isSafeInteger(args.item) && args.item > 0) &&
+      !(typeof args.item === 'string' && args.item.trim() && args.item.length <= 250 &&
+        (!/^\d+$/.test(args.item.trim()) || (Number.isSafeInteger(Number(args.item)) && Number(args.item) > 0)))) {
+    return 'Give a positive item ID or exact English or Chinese name. ' + correction(kind)
+  }
+  if (kind === 'stat' && (typeof args.stat !== 'string' || args.stat.length > 64 || !/^[a-z]\w*(?:\.[a-z]\w*)?$/i.test(args.stat))) {
+    return 'Give one stat key or dot path. ' + correction('stat')
+  }
+  if (kind === 'cost' && args.recipe != null && typeof args.recipe !== 'string') {
+    return 'Put the exact recipe name or recipe ID in a string, for example "recipe":"19795". ' + correction('cost')
+  }
+  return null
+}
 
 export function resolveTool(name, args) {
   if (name === feedbackName) return name
@@ -158,7 +236,8 @@ const classicViews = new Set(['whoami', 'character', 'summary', 'quest_chain', '
 
 export function executeTool(name, args, input, now = Date.now() / 1000) {
   const id = args.id ?? input.owner ?? defaultCharacter(input.live, input.snapshot)
-  const news = needsNews.has(name) ? relevantNews(input.news, input.snapshot, input.live, id, now,
+  const compact = compactView(name, args)
+  const news = !compact && needsNews.has(name) ? relevantNews(input.news, input.snapshot, input.live, id, now,
     {since: args.since, instance: args.instance ?? args.where, spec: args.spec, limit: name === 'official_news' ? 12 : 3}) : null
   if (name === 'official_news') return {character: id ?? null, origin: 'blizzard-forums',
     ...news, status: news.changes.length ? 'known' : 'no_relevant_changes',
@@ -167,9 +246,9 @@ export function executeTool(name, args, input, now = Date.now() / 1000) {
   const out = queryTool(name, args, input, now, reference)
   if (reference.used) input.referenceAsOf = reference.updatedAt
   else delete input.referenceAsOf
-  if (applyArmory(name, out, input.armory, args) || (name === 'armory' && input.armory?.status === 'known')) input.armoryUsed = true
+  if (!compact && (applyArmory(name, out, input.armory, args) || (name === 'armory' && input.armory?.status === 'known'))) input.armoryUsed = true
   const result = guardForever(out) ?? {status: 'not_in_forever', forever_verified: false}
-  return {...result, ...(classicViews.has(name) && !result.origin && result.status !== 'not_in_forever' ? classicOrigin : {}),
+  return {...result, ...((!compact || compact === 'cost') && classicViews.has(name) && !result.origin && result.status !== 'not_in_forever' ? classicOrigin : {}),
     ...(news ? {recent_changes: news.changes} : {})}
 }
 
@@ -219,6 +298,15 @@ function queryTool(name, args, input, now, reference = null) {
   const {snapshot: d, live, db, gear, farm, combat, raid, histories} = input
   const id = args.id || d?.characters?.find(c => c.context)?.id || defaultCharacter(live, d)
   args = {lang: 'en', ...args, id}
+  const compact = compactView(name, args)
+  if (compact === 'inventory') return inventoryLookup(d, live, args, now, db, reference)
+  if (compact === 'stat' || compact === 'cash') {
+    const saved = d?.characters?.find(c => c.id === id)
+    const current = live?.characters?.[id]
+    if (compact === 'stat') return selectedStat(args.stat, current, saved, d, input.armory)
+    const [cash_copper, as_of, src] = characterCashObservation(d, saved, current)
+    return {status: cash_copper === null ? 'unknown' : 'known', cash_copper, src, as_of}
+  }
   if (companionNames.has(name)) return companionQuery(d, live, name, args, now, {
     owner: id ?? combat?.id, encounters: combat?.encounters ?? [], raid: name === 'raid_combat' ? raid ?? localRaid(combat) : null, histories, db, gear, tools: toolViews,
   })
@@ -317,6 +405,6 @@ function priceNow(d, live, args, now, db, reference) {
 
 export const needsCatalog = name => ['farm_report', 'whoami', 'raid_ready', 'attunements', 'quests', 'quest_chain',
   'gear_upgrades', 'upgrade_per_gold', 'next_steps', 'reputation_plan', 'character', 'talents', 'reputation',
-  'professions', 'craft_plan', 'vendor_flips', 'price', 'price_history', 'loadout_audit', 'my_auctions', 'dungeon_log', 'income', 'my_combat', 'raid_combat', 'net_worth', 'live_status'].includes(name)
+  'professions', 'craft_plan', 'vendor_flips', 'price', 'price_history', 'loadout_audit', 'my_auctions', 'dungeon_log', 'income', 'my_combat', 'raid_combat', 'net_worth', 'live_status', 'inventory_lookup'].includes(name)
 
 export const loadCatalog = name => needsCatalog(name) || name === 'summary' || name === 'pvp_status'

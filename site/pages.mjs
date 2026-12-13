@@ -183,7 +183,7 @@ const en = {
   addonLink: 'Download the addon',
   voice: {
     title: '<span>Play with</span> <em>ChatGPT Voice</em>',
-    line: 'Mid-flight, ChatGPT Voice checks your real gold and works out how many hours of Maraudon still stand between you and the epic mount.',
+    line: 'Ask out loud while you play. ChatGPT Voice checks your real gold and works out how many hours of Maraudon still stand between you and the epic mount.',
   },
   connectTitle: 'Choose <em>your app</em>',
   armory: ['No install? Use the Armory', [
@@ -258,7 +258,7 @@ const zh = {
   addonLink: '下载插件',
   voice: {
     title: '<span>用语音问</span> <em>ChatGPT</em>',
-    line: '边飞边问，ChatGPT 看你的真实金币，算出今天还差多少、刷几个小时能拿到千金马。',
+    line: '边玩边开口问，ChatGPT 看你的真实金币，算出今天还差多少、刷几个小时能拿到千金马。',
   },
   connectTitle: '选择你用的 <em>AI 应用</em>',
   armory: ['暂时不想装？用英雄榜', [

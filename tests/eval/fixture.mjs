@@ -1,4 +1,4 @@
-export function fixture(now = Math.floor(Date.now() / 1000), large = false) {
+export function fixture(now = Math.floor(Date.now() / 1000), large = false, {compact = false} = {}) {
   const id = 'f00dcafe-hunter', at = now - 60
   const ts = new Date(at * 1000).toISOString()
   const sec = data => ({eventTime: at, observedAt: at, source: 'general.log', data})
@@ -32,6 +32,11 @@ export function fixture(now = Math.floor(Date.now() / 1000), large = false) {
     rep: sec({factions: [{id: 529, name: 'Argent Dawn', value: 12000, standing: 6, min: 9000, max: 21000},
       {id: 90002, name: 'The Watchers', value: 4500, standing: 5, label: 'Friendly'}]}),
     auctions: sec({houses: {faction: {at, items: [{item: 2453, quantity: 3, buyout: 610, unitBuyout: 203}]}}}),
+  }
+  if (compact) {
+    sections.bank = sec({items: [[herb, 6]]})
+    sections.mail = sec({mails: [{days: 7, items: [[herb, 4]]}]})
+    Object.assign(sections.stats.data, {rangedCrit: 19.25, hitModifier: 3, ratingBonus: {rangedHit: 1.5}, itemHitPercent: 2})
   }
   const scan = sec({at, market: 'faction', items: [[herb, 200, 10, 10, 200, [[200, 10]]], [potion, 300, 10, 10, 300, [[300, 10]]], [101, 100000, 1, 1, 100000, [[100000, 1]]]]})
   const recipes = {Alchemy: sec({profession: 'Alchemy', recipes: [{id: 17574, name: 'Greater Fire Protection Potion', item: potion, min: 1, max: 1, mats: [[herb, 2]]}]})}

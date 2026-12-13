@@ -57,9 +57,11 @@ const options = {
           return Object.fromEntries(['daily_calls', 'daily_accounts', 'feedback'].map(table =>
             [table, this.ctx.storage.sql.exec('SELECT * FROM ' + table).toArray()]))
         }
+        pullRows() { return this.ctx.storage.sql.exec('SELECT * FROM daily_pulls').toArray() }
         seedExpired() {
           const old = Math.floor(Date.now() / 86400000) - 31
           this.ctx.storage.sql.exec('INSERT INTO daily_accounts VALUES (?, ?)', old, 'expired')
+          this.ctx.storage.sql.exec("INSERT INTO daily_pulls VALUES (?, 'character', 'detail', 1, 'timeout', 2500, 1)", old)
         }
         pruneForTest() { return super.alarm() }
       }
@@ -99,7 +101,7 @@ const options = {
           }
           await new Promise(resolve => setTimeout(resolve, 0))
           if (!this.expirePull) throw Error('No pull waiting for the fixture deadline')
-          this.expirePull(false)
+          this.expirePull('timeout')
         }
         async fixtureLateReply(message) {
           if (!this.ctx.getWebSockets()[0]) throw Error('No fixture socket')
@@ -247,6 +249,16 @@ const options = {
     CLOUD_OPENAI_CHALLENGE: 'synthetic-domain-proof', CLOUD_MUSE_CHALLENGE: 'a'.repeat(64)},
 }
 
+async function pullRows(f, count) {
+  const stub = await f.usage()
+  for (let i = 0; i < 50; i++) {
+    const rows = await stub.pullRows()
+    if (rows.reduce((sum, row) => sum + row.calls, 0) === count) return rows
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+  assert.fail(`Expected ${count} recorded pull metrics, got ${JSON.stringify(await stub.pullRows())}`)
+}
+
 async function runtime(run, vars = {}, extra = {}) {
   const config = {...options, ...extra, bindings: {...options.bindings, ...vars}}
   const mf = new Miniflare(convertV4MiniflareOptions ? convertV4MiniflareOptions(config) : config)
@@ -380,6 +392,7 @@ await runtime(async f => {
   await stub.seedExpired()
   await stub.pruneForTest()
   assert.equal((await stub.usageRows()).daily_accounts.length, 2)
+  assert.ok((await stub.pullRows()).every(row => row.day === Math.floor(Date.now() / day)))
 }, {}, {durableObjects: {...options.durableObjects, USAGE: {className: 'CloudUsage', useSQLite: true}}})
 
 await runtime(async f => {
@@ -3121,6 +3134,78 @@ await test('operations readiness, isolated upload budget and on-demand live capt
   socket.close()
 }))
 
+await test('only live views pull and section timestamps survive a new capture', () => runtime(async f => {
+  const owner = await f.signUp()
+  const client = await (await f.register(callbacks[0])).json()
+  const token = (await f.link(owner, client)).access_token
+  const captured = Math.floor(Date.now() / 1000) - 60
+  const bankAt = captured - 1800
+  const questieAt = new Date((captured - 3600) * 1000).toISOString()
+  const snapshot = {...fixtures.a, savedUTC: {'fixture-Questie': questieAt},
+    characters: [{...fixtures.a.characters[0], questieCompleted: [10, 20]}]}
+  assert.equal((await f.put('/snapshot', owner.upload_token, snapshot)).status, 204)
+  const observation = (eventTime, data, observedAt = eventTime) =>
+    ({source: 'general.log', eventTime, observedAt, data})
+  const capture = (at, bagsAt) => ({version: 1, updatedAt: at, heartbeat: {at, gameRunning: true},
+    currentCharacter: 'fixture-a', characters: {'fixture-a': {sections: {
+      bank: observation(bankAt, {items: [[123, 2]]}, at),
+      bags: observation(bagsAt, {items: [[456, 3]]}),
+    }}}})
+  assert.equal((await f.put('/live', owner.upload_token, capture(captured, captured))).status, 204)
+  const ask = async (name, args = {}) => {
+    const response = await f.mcp(token, 'tools/call', {name, arguments: args})
+    assert.equal(response.status, 200)
+    const body = await response.json()
+    assert.ok(body.result, JSON.stringify(body.error))
+    return body.result.structuredContent
+  }
+  await ask('character', {view: 'status'})
+  const response = await f.request('/live/socket', {headers: {...auth(owner.upload_token), Upgrade: 'websocket'}})
+  assert.equal(response.status, 101)
+  const socket = response.webSocket
+  socket.accept()
+  const pulls = []
+  const freshAt = Date.now() / 1000
+  socket.addEventListener('message', event => {
+    const message = JSON.parse(event.data)
+    if (message.type !== 'pull') return
+    pulls.push(message.id)
+    socket.send(JSON.stringify({type: 'live', id: message.id, doc: capture(freshAt, freshAt - 2)}))
+  })
+  try {
+    const bank = await ask('character', {view: 'detail', section: 'bank'})
+    assert.equal(bank.bank.as_of, new Date(bankAt * 1000).toISOString())
+    await ask('character', {section: 'mail'})
+    await ask('economy', {view: 'history', item: '123'})
+    await ask('combat', {view: 'encounters'})
+    const completed = await ask('character', {view: 'detail', section: 'questieCompleted'})
+    assert.deepEqual(completed.questieCompleted, [10, 20])
+    assert.equal(completed.questieCompleted_as_of, questieAt)
+    assert.deepEqual(pulls, [])
+
+    const status = await ask('live_status')
+    assert.equal(pulls.length, 1)
+    assert.equal(status.feed.uploadedAt, new Date(freshAt * 1000).toISOString())
+    assert.equal(status.feed.sectionObservations.bank.as_of, bank.bank.as_of)
+    assert.ok(status.feed.sectionObservations.bank.ageSeconds >= 1860)
+    assert.equal(status.feed.sectionObservations.bags.as_of, new Date((freshAt - 2) * 1000).toISOString())
+    assert.ok(status.feed.sectionObservations.bags.ageSeconds < 5)
+    assert.equal(status.feed.sectionObservations.as_of, status.feed.sectionObservations.bags.as_of)
+    await ask('character', {view: 'detail', section: 'stats'})
+    assert.equal(pulls.length, 1)
+
+    const rows = await pullRows(f, 8)
+    const attempts = rows.map(({tool, waited, outcome, bucket}) => [tool, waited, outcome, bucket])
+    assert.ok(attempts.some(([tool, waited, outcome, bucket]) => tool === 'character' && !waited && outcome === 'no_socket' && bucket === 0))
+    assert.ok(attempts.some(([tool, waited, outcome, bucket]) => tool === 'economy' && !waited && outcome === '-' && bucket === 0))
+    assert.ok(attempts.some(([tool, waited, outcome, bucket]) => tool === 'live_status' && waited && outcome === 'fresh' && bucket > 0))
+    assert.ok(attempts.some(([tool, waited, outcome, bucket]) => tool === 'character' && !waited && outcome === 'fresh' && bucket === 0))
+    assert.doesNotMatch(JSON.stringify(rows), /fixture-a|capture_id|account_hash|durationMs/)
+  } finally {
+    socket.close()
+  }
+}, {}, {durableObjects: {...options.durableObjects, USAGE: {className: 'CloudUsage', useSQLite: true}}}))
+
 await test('read budget is available after the shared upload pool is spent', () => runtime(async f => {
   const owner = await f.signUp()
   const client = await (await f.register(callbacks[0])).json()
@@ -3433,12 +3518,18 @@ await test('one newest socket handles a pull and a late reply does not extend th
   const stub = await f.account(owner.account_id)
   const reads = (await stub.inspect()).data.usage?.read ?? 0
   const pulls = []
+  let answerNextPull = false
   const firstPull = new Promise(resolve => {
     second.addEventListener('message', event => {
       const message = JSON.parse(event.data)
       if (message.type === 'pull') {
         pulls.push(message.id)
         resolve(message.id)
+        if (answerNextPull) setTimeout(() => {
+          const at = Date.now() / 1000
+          second.send(JSON.stringify({type: 'live', id: message.id, doc: {version: 1, updatedAt: at,
+            heartbeat: {at, gameRunning: true}, currentCharacter: 'fixture-a', characters: {'fixture-a': {sections: {}}}}}))
+        }, 650)
       }
     })
   })
@@ -3460,8 +3551,15 @@ await test('one newest socket handles a pull and a late reply does not extend th
   assert.equal((await stub.readLive('s')).currentCharacter, 'fixture-a')
   assert.equal((await stub.inspect()).data.usage.upload, 1)
   assert.deepEqual(pulls, [id])
+  answerNextPull = true
+  const response = await ask('late-fixture')
+  assert.equal((await response.json()).result.structuredContent.feed.status, 'addon_silent')
+  assert.equal(pulls.length, 2)
+  const rows = await pullRows(f, 3)
+  assert.equal(rows.filter(row => row.waited && row.outcome === 'timeout').reduce((sum, row) => sum + row.calls, 0), 2)
+  assert.ok(rows.some(row => row.waited && row.outcome === 'late' && row.bucket >= 1000))
   second.close()
-}, {FIXTURE_CONTROLLED_PULL: '1'}))
+}, {FIXTURE_CONTROLLED_PULL: '1'}, {durableObjects: {...options.durableObjects, USAGE: {className: 'CloudUsage', useSQLite: true}}}))
 
 await test('Free fallback polling observes a question without waiting for the idle upload interval', () => runtime(async f => {
   const owner = await f.signUp()

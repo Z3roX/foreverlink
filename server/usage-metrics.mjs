@@ -33,11 +33,15 @@ export function startMetric(name, args, client, write, waitUntil) {
   const start = performance.now()
   const day = utcDay()
   let timeout = false
+  let pull
   return {
     timedOut() { timeout = true },
+    pull({outcome, waitMs}) {
+      pull = {outcome, waited: waitMs !== undefined, bucket: waitMs === undefined ? 0 : latencyBucket(waitMs)}
+    },
     finish(outcome, resultBytes = 0) {
       const row = {day, ...metricRoute(name, args), outcome: timeout && outcome === 'ok' ? 'timeout' : outcome,
-        durationMs: Math.max(0, Math.round(performance.now() - start)), resultBytes, client}
+        durationMs: Math.max(0, Math.round(performance.now() - start)), resultBytes, client, ...(pull ? {pull} : {})}
       background(waitUntil, () => write(row))
     },
   }

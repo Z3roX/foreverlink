@@ -2,7 +2,7 @@ import { DurableObject } from 'cloudflare:workers'
 import { FARM_DAYS } from './farm-tools.mjs'
 import {assembleState, callTool, cleanLive, mergeMarket, needsMarket} from './mcp-core.mjs'
 import {characterCard} from './character-card.mjs'
-import {loadCatalog, needsNews} from './tool-query.mjs'
+import {compactScalar, loadCatalog, needsNews} from './tool-query.mjs'
 import {newsRegion, refreshNews} from './forever-news.mjs'
 import {primeQuestIndex} from './quest-tools.mjs'
 import {primeGearIndex} from './gear-tools.mjs'
@@ -257,9 +257,10 @@ export class LiveState extends DurableObject {
   }
 
   async callTool(name, args, {waitForFirstSave = false, renderCard = false} = {}) {
+    const scalar = compactScalar(name, args)
     const [snapshot, db] = await Promise.all([this.document('snapshot'),
-      (renderCard || loadCatalog(name)) ? this.document('catalog') : null])
-    let state = this.get(needsMarket.has(name))
+      (renderCard || (!scalar && loadCatalog(name))) ? this.document('catalog') : null])
+    let state = this.get(!scalar && needsMarket.has(name))
     const owner = snapshot?.characters?.[0]?.id ?? state?.currentCharacter
     if (waitForFirstSave && !owner && name !== 'armory' && name !== 'official_news') {
       const message = 'Waiting for your first save. Log in to WoW with ForeverLink enabled and type /reload in game.\n' +
@@ -275,7 +276,7 @@ export class LiveState extends DurableObject {
       state = {...state, characters: {...state.characters, [owner]: {...live, events}}}
     }
     const region = newsRegion(snapshot?.region ?? state?.region)
-    const newsDocument = needsNews.has(name) && this.env.LIVE
+    const newsDocument = !scalar && needsNews.has(name) && this.env.LIVE
       ? await this.env.LIVE.get(this.env.LIVE.idFromName('official-news-' + region)).officialNews().catch(() => null)
       : null
     // The linked Armory character and its last result live in this object's storage, one per owner or Cloud account.

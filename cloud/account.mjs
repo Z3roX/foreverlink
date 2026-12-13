@@ -6,6 +6,7 @@ import {resolveTool} from '../server/tool-query.mjs'
 import {background, clientFamily, startMetric} from '../server/usage-metrics.mjs'
 import {reserveFeedback} from '../server/usage-store.mjs'
 import {usageWriter} from './usage.mjs'
+import {needsLivePull} from './live-pull.mjs'
 import {accessLifetime, armoryTTL, boundedBody, browserTTL, byteLimit, codeTTL, day, decodeUpload, digest, exemptAccounts, InputError, json, empty, fail, idleTTL, idleLiveInterval, liveInterval, noStore, onboardingTTL, pairLimit, pairTTL,
   pairUses, pairWindow, protocolLimit, random, rateLimited, refreshRetryTTL, refreshTTL, registry, signingKeys, questionLimit, uploadLimit, reviewOnly, scope, socketLiveLimit, uploads} from './protocol.mjs'
 
@@ -23,6 +24,8 @@ const deadline = account => account.armory
 const decoder = new TextDecoder()
 const encoder = new TextEncoder()
 const liveFresh = 5_000
+// The candidate budget from the latency audit; keep the full deadline while measuring late successes.
+const livePullTarget = 600
 const recentQuestion = 15 * 60_000
 const readRetryWindow = 10_000
 const maxRecentReads = 24
@@ -577,7 +580,7 @@ export class CloudAccount extends DurableObject {
   }
 
   #disconnect() {
-    this.#pull?.finish(false)
+    this.#pull?.finish('no_socket')
     for (const socket of this.ctx.getWebSockets()) socket.close(1000, 'Session ended')
   }
 
@@ -599,17 +602,25 @@ export class CloudAccount extends DurableObject {
   }
 
   async #freshLive() {
-    const live = this.#live()
     const socket = this.ctx.getWebSockets().find(ws => ws.readyState === WebSocket.OPEN)
-    if (!socket || this.env.CLOUD_UPLOADS_PAUSED === '1' || this.env.CLOUD_LIVE_MODE === 'polling') return
-    if (live.captureAge() <= liveFresh) return
+    if (!socket || this.env.CLOUD_UPLOADS_PAUSED === '1' || this.env.CLOUD_LIVE_MODE === 'polling') return {outcome: 'no_socket'}
+    if (this.#live().captureAge() <= liveFresh) return {outcome: 'fresh'}
+    const started = performance.now()
+    const status = await this.#requestPull(socket)
+    const waitMs = performance.now() - started
+    const outcome = status === true ? (waitMs > livePullTarget ? 'late' : 'fresh')
+      : status === 'no_socket' ? status : 'timeout'
+    return {outcome, waitMs, timedOut: status === 'timeout'}
+  }
+
+  async #requestPull(socket) {
     if (!this.#pull) {
       const id = random(12)
       let finish
       const done = new Promise(resolve => { finish = resolve })
       const cancelDeadline = this.livePullDeadline(finish)
       this.#pull = {id, socket, done, finish}
-      try { socket.send(JSON.stringify({type: 'pull', id})) } catch { finish(false) }
+      try { socket.send(JSON.stringify({type: 'pull', id})) } catch { finish('no_socket') }
       try {
         const status = await done
         if (status !== true && this.#account()) {
@@ -655,7 +666,7 @@ export class CloudAccount extends DurableObject {
   }
 
   webSocketClose(socket) {
-    if (this.#pull?.socket === socket) this.#pull.finish(false)
+    if (this.#pull?.socket === socket) this.#pull.finish('no_socket')
     if (socket.readyState !== WebSocket.CLOSED) socket.close(1000, 'Session ended')
   }
 
@@ -769,11 +780,13 @@ export class CloudAccount extends DurableObject {
       client === 'chatgpt' || client === 'claude' ? client : this.#kv.get(grantKey)?.clientFamily ?? 'other',
       usageWriter(this.env, identity), waitUntil) : undefined
     const id = message?.id
+    const name = read ? resolveTool(params?.name, toolArgs) : null
+    const pullNeeded = read && !account.armory && needsLivePull(name, toolArgs)
     const retryable = read && message.jsonrpc === '2.0' && !account.armory && !toolArgs.armory &&
       (id === null || Number.isFinite(id) || (typeof id === 'string' && id.length <= 128)) &&
-      captureReads.has(resolveTool(params?.name, toolArgs))
+      captureReads.has(name)
     const key = retryable ? await digest(JSON.stringify([url.origin, req.headers.get('X-Cloud-Hash'), params], orderedKeys)) : null
-    const connected = read && this.env.CLOUD_LIVE_MODE !== 'polling' &&
+    const connected = pullNeeded && this.env.CLOUD_LIVE_MODE !== 'polling' &&
       this.ctx.getWebSockets().some(socket => socket.readyState === WebSocket.OPEN)
     const admission = await this.ctx.blockConcurrencyWhile(async () => {
       if (!this.#mcpAccount(req, url)) return mcpDenied(url.origin)
@@ -782,7 +795,7 @@ export class CloudAccount extends DurableObject {
       const usage = this.#usage()
       const hit = key && cache.get(key)
       if (hit && hit.expires > now && hit.day === usage.day) return {hit}
-      const limited = await this.#admit(read ? 'read' : 'protocol', 0, usage, read && !connected)
+      const limited = await this.#admit(read ? 'read' : 'protocol', 0, usage, pullNeeded && !connected)
       if (limited) return limited
       if (!key) return {}
       const entry = {...Promise.withResolvers(), expires: now + readRetryWindow, day: usage.day}
@@ -815,10 +828,14 @@ export class CloudAccount extends DurableObject {
     const {entry} = admission
     let cache = admission.cache
     let reply
-    const adapter = this.#adapter(async name => {
-      if (!account.armory && name !== 'armory' && name !== 'official_news' && await this.#freshLive() === 'timeout') {
-        metric?.timedOut()
-        if (entry) entry.timedOut = true
+    const adapter = this.#adapter(async () => {
+      if (pullNeeded) {
+        const pull = await this.#freshLive()
+        metric?.pull(pull)
+        if (pull.timedOut) {
+          metric?.timedOut()
+          if (entry) entry.timedOut = true
+        }
       }
       if (!this.#mcpAccount(req, url)) throw Error('Connection ended')
       // A fresh socket pull can replace the generation before the tool starts reading.

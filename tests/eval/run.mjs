@@ -1,16 +1,17 @@
 import fs from 'node:fs'
 import {isDeepStrictEqual} from 'node:util'
 import {buildToolResult, evidenceFor} from '../../server/evidence.mjs'
-import {executeTool, resolveTool} from '../../server/tool-query.mjs'
+import {callTool} from '../../server/mcp-core.mjs'
+import {compactArgumentError, compactView, executeTool, resolveTool, tools} from '../../server/tool-query.mjs'
 import {fixture} from './fixture.mjs'
 
 const questions = JSON.parse(fs.readFileSync(new URL('./questions.json', import.meta.url), 'utf8'))
 const url = process.argv[2]
 const now = url ? Math.floor(Date.now() / 1000) : Date.parse('2026-12-10T00:00:00Z') / 1000
-const {id, snapshot, live, db, market} = fixture(now)
+const {id, snapshot, live, db, market} = fixture(now, false, {compact: true})
 const runtime = structuredClone(live)
 Object.assign(runtime.characters[id].sections, market.scans[id])
-const inputs = {snapshot, live: runtime, db, gear: db.gear, farm: live.farm, combat: live.combat,
+const inputs = {owner: id, snapshot, live: runtime, db, gear: db.gear, farm: live.farm, combat: live.combat,
   histories: {farm: {count: live.farm.events.length}, combat: {count: live.combat.encounters.length}}}
 let catalog
 const post = async (path, payload, method, secret) => fetch(url + path, {method, body: JSON.stringify(payload),
@@ -27,8 +28,14 @@ if (url) {
 }
 
 async function call(spec) {
-  const args = {...spec.args, view: spec.view, id}
+  const args = {...spec.args, view: spec.view}
   const key = resolveTool(spec.tool, args)
+  if (compactView(key, args)) {
+    const schema = (catalog ?? tools).find(tool => tool.name === spec.tool)?.inputSchema?.properties
+    if (!schema?.view?.enum.includes(spec.view) || Object.keys(args).some(arg => !Object.hasOwn(schema, arg)) ||
+        compactArgumentError(key, args)) throw Error('Compact route unavailable: ' + JSON.stringify(spec))
+    if (!url) return callTool(key, args, inputs, now).structuredContent
+  } else args.id = id
   if (!url) {
     const raw = executeTool(key, args, inputs, now)
     return buildToolResult(raw, evidenceFor(key, raw, inputs, id)).structuredContent

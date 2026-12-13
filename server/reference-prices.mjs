@@ -19,7 +19,7 @@ const MAX_CSV_BYTES = 8 << 20
 const MAX_STORED_CHARS = 1_800_000 // under the 2 MB Durable Object value limit
 const MEMORY_TTL = HOUR
 export const MAX_REFERENCES_PER_CALL = 40
-export const needsReference = new Set(['price', 'price_history', 'professions', 'craft_plan', 'vendor_flips'])
+export const needsReference = new Set(['price', 'price_history', 'professions', 'craft_plan', 'vendor_flips', 'inventory_lookup'])
 const COLUMNS = ['itemId', 'marketValue', 'historical', 'avgSalePrice', 'saleRate', 'soldPerDay', 'updatedAt']
 
 // Same signal as the weekly reset and official news: the uploaded region, else the linked Armory region. US by default.

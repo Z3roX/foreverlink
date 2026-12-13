@@ -272,7 +272,8 @@ class CloudRetryAfterTest(unittest.TestCase):
                     patch.object(live, 'make_alias', return_value=(fake_alias, game)), \
                     patch('live.time.time', side_effect=lambda: now[0]), \
                     patch('live.time.monotonic', side_effect=lambda: now[0]), \
-                    patch('live.time.sleep', side_effect=tick), \
+                    patch('live_socket.LiveSocket.set_running'), \
+                    patch('live_socket.LiveSocket.wait_for_capture', side_effect=tick), \
                     patch('live.urllib.request.build_opener', return_value=Mock(open=put)), \
                     redirect_stderr(StringIO()), self.assertRaises(StopIteration):
                 live.run(game, 'https://cloud.example', Path(tmp) / 'live-state.json',

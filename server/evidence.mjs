@@ -99,6 +99,17 @@ const MAX_RESPONSE = 48 * 1024
 const upgradeFields = new Set(['item', 'name', 'itemLevel', 'gain', 'owned', 'location', 'source', 'sourceKind',
   'current_unknown', 'needsLevel', 'quest', 'questState', 'origin', 'forever_verified', 'src', 'as_of', 'why'])
 const hasNull = value => value === null || (Array.isArray(value) && value.some(hasNull))
+
+// Compact projections already stamp their fact groups. Keep both MCP representations.
+export function buildCompactResult(out, replacer) {
+  const wrap = data => ({structuredContent: data, content: [{type: 'text', text: JSON.stringify(data, replacer)}]})
+  const result = wrap(out)
+  if (new TextEncoder().encode(JSON.stringify(result)).byteLength + 1024 <= MAX_RESPONSE) return result
+  return wrap({status: 'truncated', value: null, src: out.src ?? null, as_of: out.as_of ?? null,
+    why: 'Use the full view with pagination or specify an exact item ID.',
+    ...(out.demo ? {demo: true, demo_note: out.demo_note} : {})})
+}
+
 export function buildToolResult(out, evidence, offset = 0, card = null, replacer, craft = null) {
   let truncated = false
   let hasMore = false

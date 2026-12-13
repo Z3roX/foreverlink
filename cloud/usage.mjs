@@ -10,7 +10,7 @@ export function usageWriter(env, account, feedback = false) {
     const hash = await accountHash(env.CLOUD_USAGE_SALT ?? env.CLOUD_SIGNING_KEY, account, purpose)
     const stub = usageStub(env)
     if (feedback) await stub.saveFeedback(row, hash)
-    else await stub.recordCall(row, hash)
+    else await stub.recordCall({...row, pull: row.pull ?? {waited: false, outcome: '-', bucket: 0}}, hash)
   }
 }
 

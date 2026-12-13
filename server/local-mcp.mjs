@@ -10,7 +10,7 @@ import {StdioServerTransport} from '@modelcontextprotocol/sdk/server/stdio.js'
 import {CallToolRequestSchema, ErrorCode, ListResourcesRequestSchema, ListToolsRequestSchema, McpError,
   ReadResourceRequestSchema} from '@modelcontextprotocol/sdk/types.js'
 import {assembleState, callTool, instructions, mergeMarket, needsMarket, serverInfo} from './mcp-core.mjs'
-import {loadCatalog, needsCatalog, needsEquipmentNames, needsNews, resolveTool, toolNames, tools} from './tool-query.mjs'
+import {compactArgumentError, compactScalar, compactView, loadCatalog, needsCatalog, needsEquipmentNames, needsNews, resolveTool, toolNames, tools} from './tool-query.mjs'
 import {FARM_DAYS} from './farm-tools.mjs'
 import {newsRegion} from './forever-news.mjs'
 import {cardResources, readCardResource, returnsCharacterCard} from './character-card.mjs'
@@ -48,12 +48,14 @@ function readLocalNames() {
     .then(({stdout}) => JSON.parse(stdout)).catch(() => null)
 }
 
-async function readState(name, now, lang = 'zh', renderCard = false) {
+async function readState(name, now, args = {}, renderCard = false) {
+  const lang = args.lang ?? 'zh'
+  const scalar = compactScalar(name, args)
   const [snapshot, live, catalog, market] = await Promise.all([
     readJson(resolve(stateDir, 'latest.json')),
     readJson(resolve(stateDir, 'live-state.json')),
-    (renderCard || loadCatalog(name)) ? readJson(resolve(stateDir, 'catalog.json')) : null,
-    needsMarket.has(name) ? readJson(resolve(stateDir, 'live-market.json')) : null,
+    (renderCard || (!scalar && loadCatalog(name))) ? readJson(resolve(stateDir, 'catalog.json')) : null,
+    !scalar && needsMarket.has(name) ? readJson(resolve(stateDir, 'live-market.json')) : null,
   ])
   const owner = snapshot?.characters?.[0]?.id ?? live?.currentCharacter
   function history(kind, rows) {
@@ -67,9 +69,9 @@ async function readState(name, now, lang = 'zh', renderCard = false) {
     kind, {count: rows.length, as_of: rows.length ? new Date(rows.at(-1).eventTime * 1000).toISOString() : null},
   ]))
   const region = newsRegion(snapshot?.region ?? live?.region)
-  const news = needsNews.has(name) ? await readJson(resolve(stateDir, `forever-news-${region}.json`)).catch(() => null) : null
-  const needsNames = lang !== 'zh' && needsCatalog(name) && !catalog?.names
-  const needsEnchants = needsEquipmentNames.has(name) && !catalog?.names?.enchants
+  const news = !scalar && needsNews.has(name) ? await readJson(resolve(stateDir, `forever-news-${region}.json`)).catch(() => null) : null
+  const needsNames = !scalar && lang !== 'zh' && needsCatalog(name) && !catalog?.names
+  const needsEnchants = !scalar && needsEquipmentNames.has(name) && !catalog?.names?.enchants
   const names = needsNames || needsEnchants ? await readLocalNames() : null
   const db = names ? {...catalog, names: {...names, ...catalog?.names}} : catalog
   const input = assembleState(snapshot, live && mergeMarket(live, market), db, {farm, combat, histories, news})
@@ -148,9 +150,11 @@ async function main() {
     }
     try {
       if (!name) throw new McpError(ErrorCode.InvalidParams, 'Unknown tool or view')
+      const problem = compactArgumentError(name, args)
+      if (problem) throw new McpError(ErrorCode.InvalidParams, problem)
       const now = Date.now() / 1000
-      const renderCard = returnsCharacterCard(params.name)
-      const input = await readState(name, now, args.lang ?? 'en', renderCard)
+      const renderCard = !compactView(name, args) && returnsCharacterCard(params.name)
+      const input = await readState(name, now, {lang: 'en', ...args}, renderCard)
       input.armory = await loadArmory(name, args, armory, {hasAddon: Boolean(input.owner), renderCard})
       const result = callTool(name, args, input, now, {renderCard})
       metric.finish(outcomeOf({result}), byteLength(JSON.stringify(result)))
