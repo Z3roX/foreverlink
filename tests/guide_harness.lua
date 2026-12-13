@@ -5,15 +5,20 @@ local path, locale, state = arg[1], arg[2] or "enUS", arg[3] or "new"
 local printed, shown, timers = {}, {}, {}
 local function frame(name)
   local f = { scripts = {}, events = {}, text = "", children = {} }
-  setmetatable(f, { __index = function(_, k) return function() end end })
+  setmetatable(f, { __index = function(_, k) if k:match("^[A-Z]") then return function() end end end })
   function f:RegisterEvent(e) self.events[e] = true end
   function f:UnregisterEvent(e) self.events[e] = nil end
   function f:SetScript(k, fn) self.scripts[k] = fn end
   function f:SetText(t) self.text = t end
   function f:GetText() return self.text end
-  function f:SetPoint(_, _, y) self.y = y end
+  function f:SetPoint(_, x, y, relativeX, relativeY)
+    self.x, self.y = relativeX or x, relativeY or y
+  end
+  function f:SetSize(width, height) self.width, self.height = width, height end
   function f:SetHeight(height) self.height = height end
   function f:SetShown(visible) self.visible = visible end
+  function f:LockHighlight() self.highlighted = true end
+  function f:UnlockHighlight() self.highlighted = false end
   function f:SetTexture(texture) self.texture = texture end
   function f:Show() shown[#shown + 1] = name or "?" end
   function f:CreateFontString()
@@ -141,12 +146,21 @@ if guide then
     local copy = guide.box.visible and guide.box:GetText() or ""
     assert(guide.box.visible == (rawget(guide.box, "value") ~= nil))
     assert(guide.hint.visible == guide.box.visible)
-    if guide.box.visible then assert(copy == guide.box.value) end
+    if guide.box.visible then
+      assert(copy == guide.box.value)
+      local selected
+      guide.box.HighlightText = function() selected = true end
+      guide.box.scripts.OnEditFocusGained(guide.box)
+      assert(selected, "focusing the copy box should select its text")
+    end
     io.write("body\t", id, "\t", copy, "\t", (guide.body.text:gsub("\n", "\\n")), "\n")
     io.write("head=", guide.head.text, "\n")
-    io.write("height=", guide.height, "\n")
+    io.write("layout\t", guide.height, "\t", guide.art.height - guide.art.y - guide.body.y,
+      "\t", guide.box.y + guide.box.height, "\n")
   end
-  for page = guide.page, #guide.dots do
+  local first, last = guide.page, #guide.dots
+  local selections = {}
+  for page = first, last do
     assert(guide.page == page)
     if page == 2 then
       io.write("head2=", guide.head.text, " copy2=", tostring(rawget(guide.box, "value")), "\n")
@@ -157,16 +171,38 @@ if guide then
       io.write("otherAssistant=", otherAssistant.text, "\n")
     end
     if guide.tabs[1].visible then
+      assert(guide.tabs[1].highlighted, "each page starts on its first tab")
       for _, tab in ipairs(guide.tabs) do
         if tab.visible then
-          assert(tab.y - 22 > guide.art.y, "assistant tab overlaps artwork")
-          tab.scripts.OnClick(); capture()
+          assert(tab.y - tab.height > guide.art.y, "tab overlaps artwork")
+          tab.scripts.OnClick()
+          assert(tab.highlighted)
+          io.write("tab\t", guide.head.text, "\t", tab.text, "\t", tab.x, "\t", tab.y, "\t", tab.width, "\n")
+          capture()
+          selections[page] = tab.text
         end
+      end
+      -- Use different saved tab indices even when both pages have four tabs.
+      if page == 4 then
+        guide.tabs[2].scripts.OnClick()
+        selections[page] = guide.tabs[2].text
       end
     else
       capture()
     end
-    guide.next.scripts.OnClick()
+    if page < last then guide.next.scripts.OnClick() end
   end
+  for page = last - 1, first, -1 do
+    guide.prev.scripts.OnClick()
+    local selected
+    for _, tab in ipairs(guide.tabs) do
+      if tab.visible and tab.highlighted then
+        assert(not selected, "only one tab should be selected")
+        selected = tab.text
+      end
+    end
+    assert(selected == selections[page], "revisiting a page should restore its own selected tab")
+  end
+  for _ = first, last do guide.next.scripts.OnClick() end
   io.write("done=", tostring(ForeverLinkDB and ForeverLinkDB.guideDone), "\n")
 end
