@@ -855,7 +855,7 @@ export class CloudAccount extends DurableObject {
     const waitUntil = pending => this.ctx.waitUntil(pending)
     const identity = this.ctx.id.toString()
     const metric = call && this.env.USAGE ? startMetric(params?.name, toolArgs,
-      client === 'chatgpt' || client === 'claude' ? client : this.#kv.get(grantKey)?.clientFamily ?? 'other',
+      client && client !== 'other' ? client : this.#kv.get(grantKey)?.clientFamily ?? 'other',
       usageWriter(this.env, identity), waitUntil) : undefined
     const id = message?.id
     const name = read ? resolveTool(params?.name, toolArgs) : null

@@ -5,6 +5,7 @@ import {blockedInstance, blockedQuest} from './forever-content.mjs'
 import {byKey, english, englishQuest, englishStanding, factionName, locationNames, placeName, spellName} from './name-catalog.mjs'
 import {ENCHANT_RULE, recipeEffect} from './enchant-effects.mjs'
 import {auctionPurchases} from './auction-purchases.mjs'
+import {craftShopping} from './craft-shopping.mjs'
 import {companionReleaseVersion} from './live-schema.mjs'
 import helperRelease from '../data/helper-release.json' with {type: 'json'}
 
@@ -1140,7 +1141,7 @@ const RANKS = {
 const exactName = (term, ...names) => names.some(name => typeof name === 'string' && name.trim().toLowerCase() === term)
 
 function compactCraftCost({x, r, recipe, qty, makes, onlyAt, mats, incomplete, bags, bank, mail, all, missing,
-  orders, stock, discount}) {
+  orders, stock, discount, shopping, book}) {
   const capacity = count => incomplete ? null : Math.min(...mats.map(([id, n]) => Math.floor(count(id) / n)))
   const priceSources = new Map()
   const observe = (src, as_of) => priceSources.set(src + ':' + as_of, {src, as_of})
@@ -1156,6 +1157,17 @@ function compactCraftCost({x, r, recipe, qty, makes, onlyAt, mats, incomplete, b
       if (discount) observe(discount.src, discount.as_of)
     }
   }
+  for (const row of shopping.shoppingList.items) {
+    if (row.source === 'vendor') {
+      observe('DungeonsForeverProf vendor catalog', null)
+      if (discount) observe(discount.src, discount.as_of)
+      continue
+    }
+    const price = book[row.item]
+    observe(price.source, price.seen ?? price.day ?? null)
+    for (const {code} of warnings(row.item, price, row.quantity, false)) flags.add(code)
+    if (price.stale) flags.add('stale_price')
+  }
   const observeRecipes = order => {
     if (!order?.parts) return
     observe(order.recipeSource, order.recipeAsOf)
@@ -1167,7 +1179,8 @@ function compactCraftCost({x, r, recipe, qty, makes, onlyAt, mats, incomplete, b
   const fullCost = incomplete ? null : all.total
   const missingCost = incomplete ? null : missing.total
   if (incomplete) flags.add('unreadable_reagent_quantity')
-  if (missingCost === null || fullCost === null) flags.add('cost_unknown')
+  if (missingCost === null || fullCost === null || shopping.shoppingList.totalCopper === null) flags.add('cost_unknown')
+  if (shopping.shoppingList.comparisonLimitReached) flags.add('craft_comparison_limit')
   if (!bags || !bank || !mail || mail.uncertain) flags.add('stock_incomplete')
   const note = 'Costs use observed auction depth, vendor prices or known intermediates. Retrieve banked and mailed materials before crafting.' +
     (flags.has('stock_incomplete') ? ' More materials may be available in uncaptured storage.' : '')
@@ -1177,6 +1190,7 @@ function compactCraftCost({x, r, recipe, qty, makes, onlyAt, mats, incomplete, b
     reagentCostCopper: fullCost, missingReagentCostCopper: missingCost,
     stock: {bags: inventoryStamp(bags), bank: inventoryStamp(bank), mail: inventoryStamp(mail)},
     priceSources: [...priceSources.values()], warnings: [...flags], note,
+    ...shopping,
     ...(onlyAt ? {onlyAt} : {})}
 }
 
@@ -1226,11 +1240,15 @@ function craftPlan(live, snapshot, args, now, db, reference) {
   // Intermediates the character can make (bars, powders, tubes...): every known recipe by product.
   const makers = {}
   const withBound = !!args.includeLocationBound
-  for (const [prof, r] of Object.entries(sets)) for (const x of r.data.recipes || []) {
-    if (!withBound && boundPlace(x, chineseRecipe, englishRecipe)) continue
+  for (const r of Object.values(sets)) for (const x of r.data.recipes || []) {
+    const bound = boundPlace(x, chineseRecipe, englishRecipe)
+    if (!withBound && bound) continue
     const mats = (x.mats || []).filter(m => Array.isArray(m) && m[0] > 0 && m[1] > 0)
     const makes = yieldOf(x)
-    if (x.item && makes && mats.length && mats.length === (x.mats || []).length) (makers[x.item] ||= []).push({prof, x, mats, makes, r})
+    if (x.item && makes && mats.length && mats.length === (x.mats || []).length) {
+      (makers[x.item] ||= []).push({x, mats, makes, r, onlyAt: bound?.[zh(args) ? 'zh' : 'en'],
+        complete: Number.isSafeInteger(x.min) && mats.every(m => reagentQuantity(m) !== null)})
+    }
   }
   // Cost a requested quantity at each step, including whole intermediate crafts.
   const purchase = (item, need, depth = 0, path = new Set()) => {
@@ -1274,6 +1292,8 @@ function craftPlan(live, snapshot, args, now, db, reference) {
       ? null : raw.reduce((sum, p) => sum + p.costForNeed, 0)}
   }
   const plans = [], matches = []
+  const discount = vendorDiscount(c) ? {src: (c.sections.legacy.source || 'ForeverLink') + '/legacy',
+    as_of: iso(c.sections.legacy.eventTime)} : null
   const profTerm = String(args.profession || '').trim().toLowerCase()
   for (const [prof, r] of Object.entries(sets)) {
     if (profTerm && !prof.toLowerCase().includes(profTerm) && !String(profName(prof, {lang: 'zh'})).includes(profTerm) &&
@@ -1293,16 +1313,20 @@ function craftPlan(live, snapshot, args, now, db, reference) {
       if (!rows.length) continue
       const incomplete = mats.length !== rows.length
       const makes = yieldOf(x)
+      const shopping = craftShopping({mats, quantity: qty, product: x.item, recipe: rname(x), makes: x.min > 0 ? x.min : null,
+        onlyAt, incomplete,
+        stockIncomplete: !bags || !bank || !mail || mail.uncertain, makers, stock, itemName, recipeName: rname,
+        recipeStamp: maker => ({src: maker.source, as_of: iso(maker.eventTime)}),
+        book, vendorPrice: item => facts[item]?.buy,
+        vendorStamp: {src: 'DungeonsForeverProf vendor catalog', as_of: null, ...(discount ? {discount} : {})}, auctionCost, compact})
       if (compact) {
         const full = mats.map(([mid, n]) => purchase(mid, n * qty))
         const rest = mats.map(([mid, n]) => {
           const available = stock(mid).total
           return available === null ? null : purchase(mid, Math.max(0, n * qty - available))
         })
-        const discount = vendorDiscount(c) ? {src: (c.sections.legacy.source || 'ForeverLink') + '/legacy',
-          as_of: iso(c.sections.legacy.eventTime)} : null
         plans.push(compactCraftCost({x, r, recipe: rname(x), qty, makes, onlyAt, mats, incomplete, bags, bank, mail,
-          all: basket(full), missing: basket(rest), orders: [...full, ...rest], stock, discount}))
+          all: basket(full), missing: basket(rest), orders: [...full, ...rest], stock, discount, shopping, book}))
         continue
       }
       const reagents = rows.map(([mid, n]) => {
@@ -1349,6 +1373,7 @@ function craftPlan(live, snapshot, args, now, db, reference) {
         ...recipeEffect(db, x.id ?? x.spell), product, reagents,
         reagentsComplete: !incomplete, reagentCostCopper: incomplete ? null : all.total,
         missingReagentCostCopper: incomplete ? null : missing.total,
+        ...shopping,
         ...(raw.length !== reagents.length || reagents.some(m => m.unitCost?.source === 'craft') ? {rawMaterials: raw} : {}),
         ...(bound ? {onlyAt: bound[zh(args) ? 'zh' : 'en']} : {}),
         canCraftNow: stockKnown && !incomplete ? Math.min(...mats.map(([mid, n]) => Math.floor(stock(mid).total / n))) : null,
@@ -1428,6 +1453,7 @@ function craftPlan(live, snapshot, args, now, db, reference) {
       deposit: 'Excluded from estimates.',
       prices: 'Lowest prices are observed listings. Reference-only selling estimates carry low confidence and are excluded from profit comparisons.',
       reagents: 'reagentCostCopper sums each reagent need (quantity per craft times crafts) at its cost. Costs use the observed depth, merchant prices, or known recipes up to four levels deep. Multi-unit auction costs require enough observed depth.',
+      shoppingList: 'Cash purchases after shared stock, using minimum recipe yields. Decision unit prices average the quantity being compared. Savings compare the remaining carts for buying and crafting.',
       bank: bank?.meta.savedAt ? `BagBrother bank cache saved at ${bank.meta.savedAt}. Retrieve banked reagents before crafting.`
         : bank?.meta.as_of ? `Bank last seen at ${bank.meta.as_of}. Retrieve banked reagents before crafting.`
         : bank ? 'The bank capture has no recorded timestamp.' : 'No bank capture is available.',

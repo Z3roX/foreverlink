@@ -12,6 +12,13 @@ export function clientFamily(name) {
   if (typeof name !== 'string') return 'other'
   if (/\b(?:chatgpt|openai)\b/i.test(name)) return 'chatgpt'
   if (/\b(?:claude|anthropic)\b/i.test(name)) return 'claude'
+  // Coarse families only: the raw client name is never stored.
+  if (/\bcursor\b/i.test(name)) return 'cursor'
+  if (/\b(?:gemini|google)\b/i.test(name)) return 'gemini'
+  if (/\b(?:mistral|le ?chat)\b/i.test(name)) return 'mistral'
+  if (/\b(?:copilot|vs ?code|visual studio)\b/i.test(name)) return 'copilot'
+  if (/\b(?:windsurf|codeium)\b/i.test(name)) return 'windsurf'
+  if (/\bperplexity\b/i.test(name)) return 'perplexity'
   return 'other'
 }
 

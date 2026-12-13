@@ -73,7 +73,8 @@ test('call metrics resolve routes and omit arguments and results, while a failed
   assert.deepEqual(metricRoute('fixture-secret', {view: 'fixture-view'}), {tool: 'unknown', view: '-'})
   assert.deepEqual(metricRoute('character', {view: 'fixture-view'}), {tool: 'character', view: '-'})
   assert.deepEqual(metricRoute('send_feedback', {view: 'fixture-view'}), {tool: 'send_feedback', view: '-'})
-  assert.deepEqual(['ChatGPT/1', 'Claude Desktop', 'Fixture'].map(clientFamily), ['chatgpt', 'claude', 'other'])
+  assert.deepEqual(['ChatGPT/1', 'Claude Desktop', 'Fixture', 'Cursor/2.1', 'gemini-cli', 'Le Chat', 'Visual Studio Code'].map(clientFamily),
+    ['chatgpt', 'claude', 'other', 'cursor', 'gemini', 'mistral', 'copilot'])
   assert.equal(latencyBucket(49), 50)
   const first = await accountHash(syntheticSalt, 'fixture-account', `usage:${day}`)
   assert.equal(await accountHash(syntheticSalt, 'fixture-account', `usage:${day}`), first)
@@ -117,7 +118,7 @@ test('authenticated report formats synthetic daily counts, histograms, errors an
     const {queries, durable_object_name: name, jurisdiction} = JSON.parse(init.body)
     assert.equal(name, 'usage')
     assert.equal(jurisdiction, 'none')
-    assert.equal(queries.length, 3)
+    assert.equal(queries.length, 4)
     assert.ok(queries.every(({sql}) => sql.startsWith('SELECT ')))
     assert.deepEqual(queries[0].params, [day - 1, day])
     assert.doesNotMatch(queries.map(({sql}) => sql).join('\n'), /account_hash/)
@@ -128,6 +129,7 @@ test('authenticated report formats synthetic daily counts, histograms, errors an
       ]},
       {columns: ['day', 'accounts'], rows: [[day, 3]]},
       {columns: ['timestamp', 'kind', 'tool', 'view', 'message'], rows: [['2026-12-12T01:00:00Z', 'missing_data', 'character', 'detail', report.message]]},
+      {columns: ['day', 'client', 'calls'], rows: [[day, 'chatgpt', 15], [day, 'claude', 4], [day, 'cursor', 1]]},
     ]}})
   }})
   assert.equal(new URL(endpoints[1]).pathname.split('/').at(-3), namespace)
@@ -137,6 +139,11 @@ test('authenticated report formats synthetic daily counts, histograms, errors an
 2026-12-12  3 distinct accounts  20 calls  15.0% errors  p50 ≤10 ms  p95 ≤50 ms  p99 ≤5000 ms
   character/detail: 19
   combat/group: 1
+
+Calls by AI client
+  chatgpt: 15
+  claude: 4
+  cursor: 1
 
 Top error outcomes
   -32602: 2

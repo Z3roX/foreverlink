@@ -82,6 +82,7 @@ else {
   // Economy history trend guidance changes only tools/list in both fixtures.
   // Verify-before-correcting and per-ruleset auction house guidance change only initialize.
   // Legacy/exploration routing and the Forever recipe rank instruction change only initialize.
-  assert.equal(hash, '630823006afd244e591fb6a52af127a09f9f421f2934b380a973042110ceec3a')
+  // The craft shopping-list recommendation changes only initialize.
+  assert.equal(hash, '4a15b0e6d37e31e0b6c004df736481ac249e50b44227863b46365d9a58c11b3d')
   console.log('Self-host and demo status, headers and response bytes match the expected wire contract.')
 }
