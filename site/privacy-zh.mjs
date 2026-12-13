@@ -34,4 +34,4 @@ const body = `<main class="doc">
   <p>政策变更会发布在本页并更新生效日期。ForeverLink 是非官方玩家项目，与暴雪娱乐无关，也未获其认可。隐私问题、访问或删除请求，请发邮件到 <a href="mailto:support@wowforeverlink.com">support@wowforeverlink.com</a>。</p>
 </main>`
 
-export const privacyZh = () => page({...content.zh, title: 'ForeverLink Cloud 隐私政策', other: {path: CLOUD + '/privacy', label: 'EN', lang: 'en'}}, body, {path: '/zh/privacy', alternates: false})
+export const privacyZh = () => page({...content.zh, title: 'ForeverLink Cloud 隐私政策', description: 'ForeverLink Cloud 隐私政策中文版：收到哪些《魔兽世界：无限》角色数据、保存多久、怎样删除，以及联系 support@wowforeverlink.com。', other: {path: CLOUD + '/privacy', label: 'EN', lang: 'en'}}, body, {path: '/zh/privacy', alternates: false})

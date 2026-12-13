@@ -921,7 +921,7 @@ for (const html of [en, zh]) {
   for (const type of ['Organization', 'WebSite', 'SoftwareApplication', 'FAQPage']) assert.ok(types.includes(type), type)
   const faq = ldJson['@graph'].find(node => node['@type'] === 'FAQPage').mainEntity
   assert.equal(faq.length, (html.match(/<details><summary>/g) || []).length)
-  assert.equal(faq.length, 5)
+  assert.equal(faq.length, 7)
   assert.match(html, /<meta name="twitter:title"/)
 }
 assert.match(en, /Unofficial fan project by Just Joe Technologies Inc\., not affiliated with or endorsed by Blizzard Entertainment\./)
@@ -1027,13 +1027,14 @@ for (const {path} of pictureGuides) {
     assert.ok(item.includes(`hreflang="${lang}" href="https://wowforeverlink.com${alternate}"`), `${path} ${lang}`)
   }
 }
-for (const base of [windowsStart, macStart]) {
-  for (const variant of [base, '/zh' + base]) {
-    const item = sitemap.split('<url>').find(entry => entry.startsWith(`<loc>https://wowforeverlink.com${variant}</loc>`))
-    assert.ok(item?.includes(`hreflang="en" href="https://wowforeverlink.com${base}"`), variant)
-    assert.ok(item.includes(`hreflang="zh-CN" href="https://wowforeverlink.com/zh${base}"`), variant)
-  }
+for (const variant of [macStart, '/zh' + macStart]) {
+  const item = sitemap.split('<url>').find(entry => entry.startsWith(`<loc>https://wowforeverlink.com${variant}</loc>`))
+  assert.ok(item?.includes(`hreflang="en" href="https://wowforeverlink.com${macStart}"`), variant)
+  assert.ok(item.includes(`hreflang="zh-CN" href="https://wowforeverlink.com/zh${macStart}"`), variant)
 }
+// The Windows start pages refresh into the installer download: noindex and out of the sitemap.
+for (const variant of [windowsStart, '/zh' + windowsStart]) assert.ok(!sitemap.includes(`<loc>https://wowforeverlink.com${variant}</loc>`), variant)
+for (const html of [downloadWinEn, downloadWinZh]) assert.ok(html.includes('<meta name="robots" content="noindex, follow">'))
 
 // The English policy links the translation, and both describe self-hosted and local setups.
 const policy = await readFile(new URL('../cloud/privacy.html', import.meta.url), 'utf8')
@@ -1280,6 +1281,117 @@ eval "$(cat)"
     } finally {
       rmSync(fixture, {recursive: true, force: true})
     }
+  }
+}
+
+// Search and answer engines: canonical, hreflang, unique titles, sitemap, llms files, JSON-LD.
+{
+  const indexable = {'/': en, '/zh': zh, '/guide': guideEn, '/zh/guide': guideZh, [macStart]: downloadMacEn, ['/zh' + macStart]: downloadMacZh, '/zh/privacy': privacy}
+  const all = {...indexable, [windowsStart]: downloadWinEn, ['/zh' + windowsStart]: downloadWinZh}
+  const attr = (html, re) => html.match(re)?.[1]
+  const alternatesOf = html => Object.fromEntries([...html.matchAll(/<link rel="alternate" hreflang="([^"]+)" href="([^"]+)">/g)].map(([, lang, href]) => [lang, href]))
+  const titles = new Set(), descriptions = new Set()
+  for (const [path, html] of Object.entries(all)) {
+    assert.ok(html.includes(`<link rel="canonical" href="https://wowforeverlink.com${path}">`), `self canonical ${path}`)
+    const title = attr(html, /<title>(.*?)<\/title>/)
+    const description = attr(html, /<meta name="description" content="([^"]+)">/)
+    assert.match(title, /^ForeverLink/, path)
+    assert.ok(description.length >= 50 && description.length <= 200, `description length ${path}`)
+    assert.ok(!titles.has(title) && !descriptions.has(description), `unique title and description ${path}`)
+    titles.add(title)
+    descriptions.add(description)
+    if (path === '/zh/privacy') {
+      assert.deepEqual(alternatesOf(html), {}, 'the Chinese policy has no counterpart on this host')
+      continue
+    }
+    const alternates = alternatesOf(html)
+    assert.deepEqual(Object.keys(alternates), ['en', 'zh-CN', 'x-default'], path)
+    assert.equal(alternates['x-default'], alternates.en, path)
+    assert.ok(Object.values(alternates).includes(`https://wowforeverlink.com${path}`), `hreflang includes itself ${path}`)
+    for (const href of Object.values(alternates)) {
+      const target = all[new URL(href).pathname]
+      assert.ok(target, href)
+      assert.deepEqual(alternatesOf(target), alternates, `hreflang is reciprocal ${path} ${href}`)
+    }
+  }
+  for (const html of [en, zh]) {
+    assert.ok(html.includes('<link rel="preload" href="/media/hero-voice-'), 'hero poster preload')
+    assert.match(html, /<\/ol>\s*<p class="wrap definition">ForeverLink /, 'definition right after the journey')
+  }
+
+  // JSON-LD: parses, names every listing, and the FAQ matches the visible FAQ word for word.
+  const text = value => value.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim()
+  for (const html of [en, zh]) {
+    const blocks = [...html.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/gs)]
+    assert.equal(blocks.length, 1)
+    const graph = JSON.parse(blocks[0][1])['@graph']
+    const node = type => graph.find(item => item['@type'] === type)
+    const org = node('Organization'), app = node('SoftwareApplication')
+    assert.equal(org.name, 'ForeverLink')
+    assert.equal(org.url, 'https://wowforeverlink.com/')
+    assert.equal(org.email, 'support@wowforeverlink.com')
+    for (const listing of ['https://github.com/hubeiqiao/foreverlink', 'https://www.curseforge.com/wow/addons/foreverlink',
+      'https://addons.wago.io/addons/foreverlink', 'https://www.wowinterface.com/downloads/info27374-ForeverLink.html']) {
+      assert.ok(org.sameAs.includes(listing) && app.sameAs.includes(listing), listing)
+    }
+    assert.equal(app.operatingSystem, 'Windows, macOS')
+    assert.equal(app.isAccessibleForFree, true)
+    assert.equal(app.offers.price, '0')
+    assert.deepEqual(app.downloadUrl, ['https://wowforeverlink.com/download/windows', 'https://wowforeverlink.com/download/mac'])
+    assert.equal(node('WebSite').publisher['@id'], org['@id'])
+    const visible = [...html.split('<section id="faq">')[1].matchAll(/<details><summary>(.*?)<\/summary><p>(.*?)<\/p><\/details>/gs)]
+    const faq = node('FAQPage').mainEntity
+    assert.equal(faq.length, visible.length)
+    faq.forEach((entry, i) => {
+      assert.equal(entry.name, text(visible[i][1]))
+      assert.equal(text(entry.acceptedAnswer.text), text(visible[i][2]))
+    })
+    assert.doesNotMatch(blocks[0][1], /joespeaking|private server|私服/i)
+  }
+  for (const [html, questions] of [[en, ['Is it safe? Does it read game memory?', 'Can it get my account banned?', 'Does it work with Claude?', 'Is ForeverLink free?']],
+    [zh, ['安全吗？会读取游戏内存吗？', '会不会被封号？', '能用 Claude 吗？', 'ForeverLink 免费吗？']]]) {
+    for (const question of questions) assert.ok(html.includes(`<summary>${question}</summary>`), question)
+  }
+  assert.doesNotMatch(en.replace(/<head>[\s\S]*?<\/head>/, ''), mainlandApps)
+
+  // Crawl files: content types, and every sitemap URL answers 200 with reciprocal alternates.
+  for (const [path, type] of [['/robots.txt', 'text/plain; charset=utf-8'], ['/sitemap.xml', 'application/xml; charset=utf-8'],
+    ['/llms.txt', 'text/markdown; charset=utf-8'], ['/llms-full.txt', 'text/markdown; charset=utf-8']]) {
+    const response = await get(path)
+    assert.equal(response.status, 200, path)
+    assert.equal(response.headers.get('Content-Type'), type, path)
+  }
+  const robots = await (await get('/robots.txt')).text()
+  assert.doesNotMatch(robots, /Disallow/)
+  assert.match(sitemap, /^<\?xml version="1\.0" encoding="UTF-8"\?>\n<urlset [^>]+>(<url><loc>[^<]+<\/loc>(<xhtml:link [^>]+\/>)*<\/url>)+<\/urlset>\n$/)
+  const locs = [...sitemap.matchAll(/<loc>https:\/\/wowforeverlink\.com([^<]*)<\/loc>/g)].map(([, path]) => path)
+  assert.deepEqual(new Set(locs), new Set(Object.keys(indexable)))
+  for (const path of locs) {
+    const response = await get(path)
+    assert.equal(response.status, 200, path)
+    const html = await response.text()
+    assert.doesNotMatch(html, /name="robots" content="noindex/, path)
+    const entry = sitemap.split('<url>').find(item => item.startsWith(`<loc>https://wowforeverlink.com${path}</loc>`))
+    const fromSitemap = Object.fromEntries([...entry.matchAll(/hreflang="([^"]+)" href="([^"]+)"/g)].map(([, lang, href]) => [lang, href]))
+    assert.deepEqual(fromSitemap, alternatesOf(html), `sitemap alternates match the page ${path}`)
+  }
+
+  const full = await (await get('/llms-full.txt')).text()
+  assert.ok(full.startsWith(llmsBody), 'llms-full.txt extends llms.txt')
+  const [fullEnglish, fullChinese] = full.split('\n## 简体中文\n')
+  assert.ok(fullChinese.includes('豆包') && fullChinese.includes('ForeverLink 客户端'))
+  assert.doesNotMatch(fullEnglish, mainlandApps)
+  for (const body of [llmsBody, full]) {
+    assert.ok(body.includes('support@wowforeverlink.com') && !/joespeaking|private server|私服|ForeverLink 助手|\brealms?\b|美服|国服/i.test(body))
+    assert.match(body, /never reads game memory/)
+  }
+  assert.ok(llmsBody.includes('https://addons.wago.io/addons/foreverlink') && llmsBody.includes('https://www.wowinterface.com/downloads/info27374-ForeverLink.html'))
+
+  // Unknown paths are real 404s, not soft 404s.
+  for (const path of ['/nope', '/zh/nope', '/guide/nope', '/llms-full', '/sitemap']) {
+    const response = await get(path)
+    assert.equal(response.status, 404, path)
+    assert.doesNotMatch(response.headers.get('Content-Type'), /html/, path)
   }
 }
 

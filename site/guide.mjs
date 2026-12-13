@@ -350,9 +350,9 @@ export function addonFlow(lang, {home, downloads, glyphs, sites, releases, label
 
 export const guideCopy = {
   en: {
-    title: 'ForeverLink setup guide',
+    title: 'ForeverLink setup guide: connect ChatGPT or Claude to WoW Forever',
     heading: 'ForeverLink <em>setup guide</em>',
-    description: 'Install the helper, add ForeverLink to your AI, and approve access on the computer where you play. Your assistant gets read-only access to your WoW Forever character.',
+    description: 'Install the ForeverLink client, add ForeverLink to ChatGPT or Claude, and approve on the computer where you play. Your AI gets read-only access to your WoW Forever character.',
     armory: 'No install? Try the Armory',
     hosting: 'Self-host or run locally',
     links: ['Install', 'Connect', 'Ask'],
@@ -371,9 +371,9 @@ export const guideCopy = {
     pictures: {chatgpt: 'ChatGPT setup with the server URL, Create, Install and Connect highlighted'},
   },
   zh: {
-    title: 'ForeverLink 新手教程',
+    title: 'ForeverLink 新手教程：把 ChatGPT、豆包接入《魔兽世界：无限》',
     heading: 'ForeverLink <em>新手教程</em>',
-    description: '先安装 ForeverLink 客户端，再把 ForeverLink 加到 AI，最后在玩游戏的电脑上批准。AI 只能读取你的《魔兽世界：无限》角色数据。',
+    description: '先安装 ForeverLink 客户端，再把 ForeverLink 加到 ChatGPT、豆包等 AI 应用，最后在玩游戏的电脑上批准。AI 只能读取你的《魔兽世界：无限》角色数据。',
     armory: '暂时不想装？先用英雄榜',
     hosting: '自部署或纯本地',
     links: ['安装', '连接', '提问'],

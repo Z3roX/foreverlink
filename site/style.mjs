@@ -218,6 +218,7 @@ section { padding: 72px 0 0; }
 .block-visual { min-width: 0; }
 .pictured .block-text > .card { width: 100%; }
 .note { max-width: 44rem; margin: 0 auto; text-align: center; font-size: .9375rem; }
+.definition { max-width: 44rem; margin-top: 56px; text-align: center; font-size: 1.0625rem; line-height: 1.6; color: var(--soft); text-wrap: pretty; }
 .card { display: grid; gap: 14px; align-content: start; min-width: 0; padding: 20px; }
 .shot { overflow: hidden; }
 .enlarge { display: block; cursor: zoom-in; }
@@ -451,6 +452,7 @@ footer p { color: var(--mute); font-size: .8125rem; }
   section { padding-top: 72px; }
   .head { margin-bottom: 20px; }
   .block-line { font-size: 1rem; }
+  .definition { margin-top: 44px; font-size: 1rem; }
   .card { padding: 16px; }
   .picker, .picker:has(> label:nth-child(7)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .picker label { flex-direction: row; justify-content: flex-start; min-height: 48px; padding: 0 12px; border-radius: 12px; font-size: .8125rem; text-align: left; }

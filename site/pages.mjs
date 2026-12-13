@@ -148,8 +148,9 @@ const setupIds = {en: englishAppIds, zh: ['doubao', 'qwen', 'kimi', 'chatgpt', '
 
 const en = {
   lang: 'en', path: '/', other: {path: '/zh', label: '中文', lang: 'zh-CN'},
-  title: 'ForeverLink: ask your AI assistant about your WoW Forever character',
-  description: 'Ask ChatGPT, Claude, Gemini or Grok to plan gold-making, review boss fights and prepare for raids using your own WoW Forever character data. Read-only, near-live and free.',
+  title: 'ForeverLink: ChatGPT and Claude for your WoW Forever character',
+  description: 'ForeverLink lets ChatGPT, Claude and other AI apps read your WoW Forever character to plan gold, review boss fights and prep for raids. Free, open source, read-only.',
+  definition: 'ForeverLink is a free, open-source WoW Forever addon and desktop client. It gives ChatGPT, Claude and other AI apps read-only access to your character’s gear, bags, gold, quests and professions.',
   nav: [['/guide#addon', 'Get the addon'], ['/guide', 'Guide'], ['#hosting', 'Self-host'], ['#faq', 'FAQ']],
   navCta: 'Connect',
   guideLink: ['/guide', 'Follow the picture guide'],
@@ -161,6 +162,11 @@ const en = {
     alternate: {windows: 'On Windows?', mac: 'On a Mac?'},
     note: 'Install on the Windows PC or Mac you play on.',
     title: {windows: 'Install ForeverLink on Windows', mac: 'Install ForeverLink on macOS'},
+    pageTitle: {windows: 'ForeverLink for Windows: download ForeverLinkSetup.exe', mac: 'ForeverLink for Mac: install the client in Terminal'},
+    pageDescription: {
+      windows: 'Download ForeverLinkSetup.exe, the free ForeverLink client for Windows that lets ChatGPT and Claude read your WoW Forever character.',
+      mac: 'Install the free ForeverLink client on the Mac you play WoW Forever on: one Terminal command downloads the installer and checks its SHA-256.',
+    },
     open: 'Open <strong>ForeverLinkSetup.exe</strong> from your downloads.',
     smartScreen: 'If Windows shows “Windows protected your PC,” choose <strong>More info</strong> → <strong>Run anyway</strong>.',
     smartScreenAlt: 'Windows SmartScreen shows the More info and Run anyway controls.',
@@ -213,18 +219,21 @@ const en = {
   footer: 'Unofficial fan project by Just Joe Technologies Inc., not affiliated with or endorsed by Blizzard Entertainment.',
   faqTitle: 'Questions',
   faq: [
-    ['What is ForeverLink?', 'ForeverLink is a free, open-source MCP server that lets ChatGPT, Claude, Gemini, Grok and other AI assistants read your own WoW Forever character’s gear, bags, gold, quests, professions, auctions and raid readiness. It gives your assistant read-only access to your character.'],
-    ['Is it safe? Can it do anything in game?', 'ForeverLink has nine read-only tools and one feedback tool. It never changes your character, reads game memory, presses keys, trades or posts auctions. Addons can’t reach the internet, so a small open-source helper passes on the log and SavedVariables files the game writes, like WeakAuras Companion or the Warcraft Logs uploader. Other players are kept only for your own group’s boss fights, for 14 days, never public. Every release publishes SHA-256 checksums and GitHub build provenance, and Windows warns about it only because the file is not paid-signed. <a href="https://github.com/hubeiqiao/foreverlink/blob/main/docs/WINDOWS.md">Windows details</a> · <a href="https://github.com/hubeiqiao/foreverlink/blob/main/docs/MACOS.md">Mac details</a>, including how to verify and uninstall.'],
+    ['What is ForeverLink?', 'ForeverLink connects WoW Forever to AI apps. An in-game addon records your own character, the ForeverLink client on your Windows PC or Mac passes it on, and an MCP connector lets ChatGPT, Claude, Gemini, Grok and other AI assistants read your gear, bags, gold, quests, professions, auctions and raid readiness. It gives your assistant read-only access to your character.'],
+    ['Is it safe? Does it read game memory?', 'ForeverLink has nine read-only tools and one feedback tool. It never changes your character, reads game memory, presses keys, trades or posts auctions. Addons can’t reach the internet, so the open-source ForeverLink client passes on the log and SavedVariables files the game writes, like WeakAuras Companion or the Warcraft Logs uploader. Other players are kept only for your own group’s boss fights, for 14 days, never public. Every release publishes SHA-256 checksums and GitHub build provenance, and Windows warns about it only because the file is not paid-signed. <a href="https://github.com/hubeiqiao/foreverlink/blob/main/docs/WINDOWS.md">Windows details</a> · <a href="https://github.com/hubeiqiao/foreverlink/blob/main/docs/MACOS.md">Mac details</a>, including how to verify and uninstall.'],
     ['Where is my data stored?', `Only your latest snapshot is kept, on ForeverLink Cloud on Cloudflare, and deleted 90 days after your last upload. You can also self-host or run everything on your computer. <a href="${CLOUD}/privacy">Privacy policy</a>.`],
-    ['Does it cost anything?', 'No. ForeverLink Cloud is free and the code is MIT licensed.'],
+    ['Can it get my account banned?', 'ForeverLink can’t speak for Blizzard. Here is what it does: the addon uses only the standard WoW addon API, like any addon on CurseForge, and the ForeverLink client only reads files the game writes to disk. It doesn’t read game memory, inject code, press keys or play for you.'],
+    ['Does it work with Claude?', 'Yes. Upload the ForeverLink plugin in Claude, or add the server URL as a custom connector. It also works with ChatGPT on a paid plan, Gemini, Grok, Perplexity and Le Chat.'],
+    ['Is ForeverLink free?', 'Yes. ForeverLink Cloud is free and the code is MIT licensed.'],
     ['Is ForeverLink official?', 'No. It is an unofficial fan project by Just Joe Technologies Inc., not affiliated with or endorsed by Blizzard Entertainment.'],
   ],
 }
 
 const zh = {
   lang: 'zh-CN', path: '/zh', other: {path: '/', label: 'EN', lang: 'en'},
-  title: 'ForeverLink：让 AI 助手读懂你的《魔兽世界：无限》角色',
-  description: '让豆包、Kimi 工作、ChatGPT 或 Claude 根据你的《魔兽世界：无限》角色数据，规划赚金币、复盘首领战、准备团本。只读，近实时，免费。',
+  title: 'ForeverLink：《魔兽世界：无限》AI 插件，让 ChatGPT、豆包读懂你的角色',
+  description: 'ForeverLink 是免费开源的《魔兽世界：无限》插件和客户端，让 ChatGPT、豆包、Kimi 工作、Claude 根据你的角色数据规划赚金币、复盘首领战、准备团本。只读，近实时。',
+  definition: 'ForeverLink 是免费开源的《魔兽世界：无限》插件和桌面客户端，让 ChatGPT、豆包、Claude 等 AI 应用只读访问你角色的装备、背包、金币、任务和专业技能。',
   nav: [['/zh/guide#addon', '下载插件'], ['/zh/guide', '教程'], ['#hosting', '自部署'], ['#faq', '问答']],
   navCta: '连接',
   guideLink: ['/zh/guide', '查看图文教程'],
@@ -236,6 +245,11 @@ const zh = {
     alternate: {windows: '用 Windows？', mac: '用 Mac？'},
     note: '请在玩游戏的 Windows 电脑或 Mac 上安装。',
     title: {windows: '在 Windows 上安装 ForeverLink', mac: '在 macOS 上安装 ForeverLink'},
+    pageTitle: {windows: 'ForeverLink Windows 版下载：ForeverLinkSetup.exe', mac: 'ForeverLink Mac 版：在终端安装 ForeverLink 客户端'},
+    pageDescription: {
+      windows: '下载 ForeverLinkSetup.exe，免费的 ForeverLink 客户端 Windows 版，让 ChatGPT、豆包读取你的《魔兽世界：无限》角色。',
+      mac: '在玩《魔兽世界：无限》的 Mac 上安装免费的 ForeverLink 客户端：一行终端命令下载安装程序并校验 SHA-256。',
+    },
     open: '在下载文件夹中打开 <strong>ForeverLinkSetup.exe</strong>。',
     smartScreen: '如果出现蓝色的「Windows 已保护你的电脑」提示，点<strong>「更多信息」</strong> → <strong>「仍要运行」</strong>。',
     smartScreenAlt: 'Windows 安全提示中的「更多信息」和「仍要运行」按钮。',
@@ -307,31 +321,41 @@ const zh = {
   footer: 'Just Joe Technologies Inc. 的非官方玩家项目，与暴雪娱乐无关，也未获其认可。',
   faqTitle: '常见问题',
   faq: [
-    ['ForeverLink 是什么？', 'ForeverLink 是一个免费、开源的 MCP 服务器，让豆包、Kimi 工作、ChatGPT、Claude 等 AI 助手读取你自己的《魔兽世界：无限》角色：装备、背包、金币、任务、专业技能、拍卖行和团本准备。助手对角色数据的访问是只读的。'],
-    ['安全吗？会在游戏里做操作吗？', 'ForeverLink 有 9 个只读工具和 1 个反馈工具。它不会改变你的角色，不读游戏内存，不模拟按键，不交易，也不上架拍卖。游戏插件不能联网，所以由开源的 ForeverLink 客户端转交游戏自己写到硬盘的日志和 SavedVariables 文件，和 WeakAuras Companion、Warcraft Logs 上传器一样。其他玩家只保留你自己队伍在首领战中的记录，存 14 天，从不公开。每个版本都公布 SHA-256 校验值和 GitHub 构建来源证明；Windows 弹出提示只是因为没有买付费签名。<a href="https://github.com/hubeiqiao/foreverlink/blob/main/docs/WINDOWS.md">Windows 说明</a> · <a href="https://github.com/hubeiqiao/foreverlink/blob/main/docs/MACOS.md">Mac 说明</a>，包括怎么校验和卸载。'],
+    ['ForeverLink 是什么？', 'ForeverLink 把《魔兽世界：无限》和 AI 应用连起来：游戏插件记录你自己的角色，电脑上的 ForeverLink 客户端负责转交，MCP 连接器让豆包、Kimi 工作、ChatGPT、Claude 等 AI 助手读取你的装备、背包、金币、任务、专业技能、拍卖行和团本准备。助手对角色数据的访问是只读的。'],
+    ['安全吗？会读取游戏内存吗？', 'ForeverLink 有 9 个只读工具和 1 个反馈工具。它不会改变你的角色，不读游戏内存，不模拟按键，不交易，也不上架拍卖。游戏插件不能联网，所以由开源的 ForeverLink 客户端转交游戏自己写到硬盘的日志和 SavedVariables 文件，和 WeakAuras Companion、Warcraft Logs 上传器一样。其他玩家只保留你自己队伍在首领战中的记录，存 14 天，从不公开。每个版本都公布 SHA-256 校验值和 GitHub 构建来源证明；Windows 弹出提示只是因为没有买付费签名。<a href="https://github.com/hubeiqiao/foreverlink/blob/main/docs/WINDOWS.md">Windows 说明</a> · <a href="https://github.com/hubeiqiao/foreverlink/blob/main/docs/MACOS.md">Mac 说明</a>，包括怎么校验和卸载。'],
     ['数据存在哪里？', '只保留最新一份角色快照，存在 Cloudflare 上的 ForeverLink Cloud，最后一次上传 90 天后删除。你也可以部署到自己的 Cloudflare 账号，或者完全在本机运行。<a href="/zh/privacy">隐私政策</a>。'],
-    ['要花钱吗？', '不用。ForeverLink Cloud 免费，代码采用 MIT 许可证开源。'],
+    ['会不会被封号？', 'ForeverLink 无法代表暴雪表态。它做的事情是：插件只用标准的魔兽世界插件接口，和 CurseForge 上的其他插件一样；ForeverLink 客户端只读取游戏自己写到硬盘的文件。它不读游戏内存，不注入代码，不模拟按键，也不替你玩。'],
+    ['能用 Claude 吗？', '能。在 Claude 上传 ForeverLink 插件，或把服务器地址添加为自定义连接器。豆包、Kimi 工作、千问办公、WorkBuddy、付费版 ChatGPT、Gemini、Grok、Perplexity 和 Le Chat 也都能用。'],
+    ['ForeverLink 免费吗？', '免费。ForeverLink Cloud 不收费，代码采用 MIT 许可证开源。'],
     ['ForeverLink 是官方的吗？', '不是。它是 Just Joe Technologies Inc. 的非官方玩家项目，与暴雪娱乐无关，也未获其认可。'],
   ],
 }
 
+// Entity graph for search and AI answer engines. Every sameAs URL is a live ForeverLink listing.
+export const SUPPORT_EMAIL = 'support@wowforeverlink.com'
+export const SAME_AS = [REPO, ADDON.curseforge, ADDON.wago, ADDON.wowinterface,
+  'https://registry.modelcontextprotocol.io/v0/servers?search=io.github.hubeiqiao/foreverlink',
+  'https://glama.ai/mcp/connectors/io.github.hubeiqiao/foreverlink']
 const ld = t => {
-  const org = {'@type': 'Organization', '@id': `${SITE}/#org`, name: 'Just Joe Technologies Inc.', url: SITE}
-  const graph = [org,
+  const graph = [
+    {'@type': 'Organization', '@id': `${SITE}/#org`, name: 'ForeverLink', url: `${SITE}/`, logo: ICON, sameAs: SAME_AS,
+      email: SUPPORT_EMAIL, contactPoint: {'@type': 'ContactPoint', contactType: 'customer support', email: SUPPORT_EMAIL, availableLanguage: ['en', 'zh-CN']},
+      parentOrganization: {'@type': 'Organization', name: 'Just Joe Technologies Inc.'}},
     {'@type': 'WebSite', '@id': `${SITE}/#website`, name: 'ForeverLink', url: `${SITE}/`, inLanguage: ['en', 'zh-CN'], publisher: {'@id': `${SITE}/#org`}},
     {'@type': 'SoftwareApplication', '@id': `${SITE}/#app`, name: 'ForeverLink', url: `${SITE}${t.path}`, description: t.description,
-      applicationCategory: 'GameApplication', applicationSubCategory: 'MCP server', operatingSystem: 'Windows, macOS, Linux',
-      offers: {'@type': 'Offer', price: '0', priceCurrency: 'USD'}, license: `${REPO}/blob/main/LICENSE`, inLanguage: t.lang,
-      image: `${SITE}/hero.jpg`, publisher: {'@id': `${SITE}/#org`},
-      sameAs: [REPO, ADDON.curseforge, 'https://glama.ai/mcp/connectors/io.github.hubeiqiao/foreverlink'],
-      featureList: t.answers.map(([, label]) => label)},
+      applicationCategory: 'GameApplication', applicationSubCategory: 'World of Warcraft addon and MCP connector', operatingSystem: 'Windows, macOS',
+      offers: {'@type': 'Offer', price: '0', priceCurrency: 'USD'}, isAccessibleForFree: true, license: `${REPO}/blob/main/LICENSE`,
+      downloadUrl: [`${SITE}/download/windows`, `${SITE}/download/mac`], installUrl: `${SITE}${t.guideLink[0]}`,
+      inLanguage: t.lang, image: `${SITE}/hero.jpg`, publisher: {'@id': `${SITE}/#org`},
+      about: {'@type': 'VideoGame', name: 'WoW Forever', alternateName: '魔兽世界：无限'},
+      sameAs: SAME_AS, featureList: t.answers.map(([, label]) => label)},
     {'@type': 'FAQPage', '@id': `${SITE}${t.path}#faq`, inLanguage: t.lang,
       mainEntity: t.faq.map(([q, a]) => ({'@type': 'Question', name: q, acceptedAnswer: {'@type': 'Answer', text: a}}))},
   ]
   return JSON.stringify({'@context': 'https://schema.org', '@graph': graph}).replaceAll('<', '\\u003c')
 }
 
-export function page(t, body, {path, alternates = true, refreshDownload = false, preloadImage} = {}) {
+export function page(t, body, {path, alternates = true, refreshDownload = false, noindex = false, preloadImage} = {}) {
   const enPath = t.lang === 'en' ? path : t.other.path
   const zhPath = t.lang === 'en' ? t.other.path : path
   return `<!doctype html>
@@ -358,8 +382,8 @@ ${preloadImage ? `<link rel="preload" href="${preloadImage}" as="image" type="im
 <meta property="og:image:height" content="640">
 <meta property="og:image:alt" content="ForeverLink">
 <meta property="og:site_name" content="ForeverLink">
-<meta property="og:locale" content="${t.lang === 'en' ? 'en_US' : 'zh_CN'}">
-<meta name="robots" content="index, follow, max-image-preview:large">
+<meta property="og:locale" content="${t.lang === 'en' ? 'en_US' : 'zh_CN'}">${alternates ? `\n<meta property="og:locale:alternate" content="${t.lang === 'en' ? 'zh_CN' : 'en_US'}">` : ''}
+<meta name="robots" content="${noindex ? 'noindex, follow' : 'index, follow, max-image-preview:large'}">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="${t.title}">
 <meta name="twitter:description" content="${t.description}">
@@ -451,7 +475,8 @@ function downloadPage(t, os) {
   </div>
 </main>`
   const other = {...t.other, path: lang === 'en' ? '/zh' + route : route}
-  return page({...t, title, description: t.description, other, faq: null}, body, {path, refreshDownload: windows})
+  // The Windows page refreshes into the installer download, so it stays out of the index.
+  return page({...t, title: download.pageTitle[os], description: download.pageDescription[os], other, faq: null}, body, {path, refreshDownload: windows, noindex: windows})
 }
 
 export function home(t, source = 'addon') {
@@ -481,6 +506,8 @@ export function home(t, source = 'addon') {
     <span class="objective">${tile(icon)}<span>${t.journey[i]}</span></span>
   </a></li>`).join('')}
 </ol>
+
+<p class="wrap definition">${t.definition}</p>
 
 <section id="voice"><div class="wrap">
   <div class="block voice">
@@ -539,26 +566,48 @@ const plain = html => html
   .replaceAll('<pre>', '\n\n')
   .replace(/<[^>]+>/g, '')
   .replaceAll('&amp;', '&')
+const facts = `## Product identity and sources
+
+- Name: **ForeverLink**. Game: **WoW Forever** (Simplified Chinese: 《魔兽世界：无限》).
+- Parts: the ForeverLink in-game addon; the **ForeverLink client**, a desktop app for Windows and macOS (Chinese: ForeverLink 客户端); and an MCP connector, either hosted (ForeverLink Cloud, ${MCP_URL}), self-hosted on your own Cloudflare account, or local.
+- Official website: ${SITE}/ (中文: ${SITE}/zh). Entity references: ${SITE}/#org (project), ${SITE}/#app (software), ${SITE}/#website (site).
+- Source code (MIT license): ${REPO}
+- Addon listings: CurseForge ${ADDON.curseforge} · Wago ${ADDON.wago} · WoWInterface ${ADDON.wowinterface}
+- MCP Registry name: io.github.hubeiqiao/foreverlink
+- Price: free. ForeverLink Cloud is free and the code is MIT licensed.
+- Publisher: Just Joe Technologies Inc. (Canada). Unofficial fan project, not affiliated with or endorsed by Blizzard Entertainment.
+- Support: ${SUPPORT_EMAIL} · GitHub issues ${REPO}/issues
+
+## How ForeverLink reads your character
+
+- The addon uses the standard WoW addon API. It writes records about your own character to the game's General.log (through C_Log.LogMessage) and to its SavedVariables file, and turns on the game's combat log inside dungeons and raids.
+- Addons can't reach the internet. The ForeverLink client reads those files from disk (Logs/General.log, Logs/WoWCombatLog*.txt and SavedVariables), filters them on your computer and uploads your latest character snapshot to ForeverLink Cloud, or serves it locally.
+- It never reads game memory, injects code, presses keys, changes your character, trades or posts auctions. The MCP connector has nine read-only tools and one feedback tool.
+- Other players are kept only for your own group's boss fights, for 14 days, never public. Only your latest snapshot is kept, deleted 90 days after your last upload.
+
+## Main pages
+
+- [Home](${SITE}/) · [中文首页](${SITE}/zh)
+- [Picture setup guide](${SITE}/guide) · [中文图文教程](${SITE}/zh/guide)
+- [Install on Mac](${SITE}${DOWNLOAD_START.mac}) · [Download for Windows](${SITE}/download/windows)
+- [Privacy policy](${CLOUD}/privacy) · [隐私政策](${SITE}/zh/privacy)
+- [Full text for AI assistants](${SITE}/llms-full.txt)
+`
+
 export function llms() {
   const t = en
   return `# ForeverLink
 
-> ${plain(t.faq[0][1])}
+> ${plain(t.definition)} The addon records your character, the ForeverLink client passes it on, and your AI app reads it through an MCP connector.
 
-- Server URL (MCP, OAuth): ${MCP_URL}
-- Homepage: ${SITE}/ (中文: ${SITE}/zh)
-- Picture setup guide: ${SITE}/guide (中文: ${SITE}/zh/guide)
-- Source code (MIT): ${REPO}
-- Addon: ${ADDON.curseforge}
-- Privacy: ${CLOUD}/privacy
-
+${facts}
 ## What it answers
 
 ${t.answers.map(([, label, ask]) => `- ${label}: "${ask}"`).join('\n')}
 
 ## Setup
 
-1. Install the helper on the computer where you play. On Windows, download and open ForeverLinkSetup.exe from ${SITE}/download/windows. On Mac, paste \`${macCommand}\` into Terminal and press Return.
+1. Install the ForeverLink client on the computer where you play. On Windows, download and open ForeverLinkSetup.exe from ${SITE}/download/windows. On Mac, paste \`${macCommand}\` into Terminal and press Return.
 2. In ChatGPT on the web (paid plan), choose Plugins → Add → Add custom MCP server. Add ${MCP_URL} with OAuth and click Connect. In Claude, you can upload the plugin from ${SITE}/download/plugin. Other compatible AI apps can add the same server with OAuth.
 3. On the ForeverLink consent page, click Approve on this computer. Check your character on the local page and click Allow and connect. You return to your AI app automatically.
 
@@ -581,6 +630,31 @@ ${t.faq.map(([q, a]) => `### ${q}\n\n${plain(a)}`).join('\n\n')}
 
 - ${plain(feedback.en)}
 - ${plain(feedback.zh)}
+- ${t.footer}
+`
+}
+
+// llms-full.txt: everything in llms.txt plus the Chinese page copy, for assistants answering in Chinese.
+export function llmsFull() {
+  const t = zh
+  const steps = t.journey.map((step, i) => `${i + 1}. ${step}`).join('\n')
+  return `${llms()}
+## 简体中文
+
+> ${plain(t.definition)}
+
+- 中文首页：${SITE}/zh · 图文教程：${SITE}/zh/guide · 隐私政策：${SITE}/zh/privacy
+- 支持的 AI 应用：${setupIds.zh.map(id => t.appNames[id]).join('、')}，以及其他支持远程 MCP（OAuth 登录）的应用。
+- 支持邮箱：${SUPPORT_EMAIL}
+
+### 三步开始
+
+${steps}
+
+### 常见问题
+
+${t.faq.map(([q, a]) => `#### ${q}\n\n${plain(a)}`).join('\n\n')}
+
 - ${t.footer}
 `
 }

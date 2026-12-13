@@ -1,7 +1,7 @@
 // Routes for wowforeverlink.com and www.wowforeverlink.com. A separate Worker from ForeverLink Cloud
 // (mcp.wowforeverlink.com), so the MCP endpoint and OAuth never route through it.
 // assets: {hero, font} as ArrayBuffers; worker.mjs supplies the bundled files, tests supply their own.
-import {pages, llms, SITE, CLOUD, ICON_CDN, REPO, DOWNLOAD_START, scriptsFor} from './pages.mjs'
+import {pages, llms, llmsFull, SITE, CLOUD, ICON_CDN, REPO, DOWNLOAD_START, scriptsFor} from './pages.mjs'
 import {privacyZh} from './privacy-zh.mjs'
 
 const html = {...pages, '/zh/privacy': privacyZh}
@@ -331,9 +331,12 @@ export function handle(request, assets = {}) {
     return respond(request, bots.map(bot => `User-agent: ${bot}\nAllow: /\n`).join('\n') + `\nSitemap: ${SITE}/sitemap.xml\n`,
       200, 'text/plain; charset=utf-8', {'Cache-Control': 'public, max-age=3600'})
   }
-  if (path === '/llms.txt') return respond(request, llms(), 200, 'text/markdown; charset=utf-8', {'Cache-Control': 'public, max-age=3600'})
+  if (path === '/llms.txt' || path === '/llms-full.txt') {
+    return respond(request, path === '/llms.txt' ? llms() : llmsFull(), 200, 'text/markdown; charset=utf-8', {'Cache-Control': 'public, max-age=3600'})
+  }
   if (path === '/sitemap.xml') {
-    const pairs = [['/', '/zh'], ['/guide', '/zh/guide'], ...Object.values(DOWNLOAD_START).map(path => [path, '/zh' + path])]
+    // The Windows start pages refresh into the installer download and are noindex, so they stay out.
+    const pairs = [['/', '/zh'], ['/guide', '/zh/guide'], [DOWNLOAD_START.mac, '/zh' + DOWNLOAD_START.mac]]
     const urls = [...pairs.flatMap(([en, zh]) => {
       const alternates = sitemapAlternates(en, zh)
       return [[en, alternates], [zh, alternates]]
