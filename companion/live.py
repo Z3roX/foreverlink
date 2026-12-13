@@ -38,6 +38,7 @@ STAMP = re.compile(r'^(\d{1,2})/(\d{1,2})(?:/(\d{4}))? (\d{2}):(\d{2}):(\d{2})\.
 EVENT_KINDS = {'loot', 'encounter', 'bosskill', 'moneyLoot', 'death'}
 SCAN_SECTIONS = {'faction': 'ahScan', 'neutral': 'ahScanNeutral'}
 MAX_EVENTS = 300
+MARKET_PUSH_SECONDS = 60
 MAX_LINE = 1 << 20
 CHECKPOINT_VERSION = 3  # Bump when a change makes old parser state unsafe to resume.
 HELPER_RELEASE = Path(__file__).resolve().parents[1] / 'data' / 'helper-release.json'
@@ -796,6 +797,7 @@ class Uploader:
             clean_market = project_market(json.loads(market_body))
             self.put('/live/market', json.dumps(clean_market, separators=(',', ':')).encode())
             self.last_market_digest = market_digest
+            self.last_market_sent = time.monotonic()
             tmp = self.market_ack.with_suffix('.sent.tmp')
             try:
                 tmp.write_text(market_digest)
@@ -856,6 +858,7 @@ class CloudUploader(Uploader):
         self.gzip = bool(gzip_marker and gzip_marker.exists())
         self.last_content, self.last_upload = None, float('-inf')
         self.stopped_day = None
+        self.last_market_sent = float('-inf')
         try:
             saved = json.loads(usage.read_text()) if usage else None
         except (OSError, ValueError):
@@ -937,6 +940,11 @@ class CloudUploader(Uploader):
             self.checkpoint_by == 0 or not connected and now >= self.checkpoint_by))
         requested = active and not connected and not self.checkpoint_due and self.poll_due(now)
         urgent = requested or self.checkpoint_due or (self.closing and (history_pending or self.adaptive or self.socket))
+        # A finished auction scan is what the player asks about next: send it without waiting for the
+        # pull interval (up to 10 minutes), at most once a minute while prices keep changing.
+        if (connected and market_digest != self.last_market_digest and market_body
+                and now - self.last_market_sent >= MARKET_PUSH_SECONDS):
+            urgent = True
         if now < self.next_attempt and not urgent:
             return False
         used = self.used_today()

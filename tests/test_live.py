@@ -99,6 +99,22 @@ class LiveTest(unittest.TestCase):
                 stop.set()
                 worker.result(timeout=2)
 
+    def test_connected_uploader_pushes_a_new_scan_before_the_pull_interval(self):
+        uploader = live.CloudUploader('https://fixture.example', lambda: 'x', self.dir / 'market', 600,
+                                      socket=Mock(connected=True))
+        uploader.checkpoint_by = float('inf')
+        uploader.next_attempt = float('inf')  # the adaptive pull interval has not elapsed
+        state = {'heartbeat': {'gameRunning': True}}
+        with patch.object(uploader, 'put') as put, patch('live.time.monotonic', return_value=1000.0):
+            uploader.send(state, b'{"scans":{}}', 'digest-1')
+        self.assertEqual([c.args[0] for c in put.call_args_list], ['/live/market'])
+        with patch.object(uploader, 'put') as put, patch('live.time.monotonic', return_value=1030.0):
+            self.assertFalse(uploader.send(state, b'{"scans":{"x":1}}', 'digest-2'))
+        put.assert_not_called()  # at most one market push a minute while prices keep changing
+        with patch.object(uploader, 'put') as put, patch('live.time.monotonic', return_value=1061.0):
+            uploader.send(state, b'{"scans":{"x":1}}', 'digest-2')
+        self.assertEqual([c.args[0] for c in put.call_args_list], ['/live/market'])
+
     def test_status_throttle_does_not_delay_a_live_upload(self):
         uploader = live.CloudUploader('https://fixture.example', lambda: 'x', self.dir / 'market', 30,
                                       pause=self.dir / 'http-pause', socket=Mock(connected=False))
