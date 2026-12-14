@@ -38,7 +38,7 @@ const advisoryResults = new Map([
   ['quest_chain', data => data.next?.length],
   ['next_steps', data => data.groups?.some(group => group.steps?.length)],
   ['reputation_plan', data => data.factions?.some(faction => faction.quests?.length)],
-  ['craft_plan', data => data.plans?.length],
+  ['craft_plan', data => data.plans?.length || data.sellRecommendations?.items?.length],
   ['vendor_flips', data => data.buyAndVendor?.items?.length || data.buyAtNeutralAndVendor?.items?.length ||
     data.crossHouse?.length || data.craftAndVendor?.length],
   ['gear_upgrades', data => data.slots?.some(slot => slot.upgrades?.length)],

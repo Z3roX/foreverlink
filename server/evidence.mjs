@@ -262,6 +262,17 @@ export function buildToolResult(out, evidence, offset = 0, card = null, replacer
     }
     let low = 1
     let high = Math.min(24, plans.length - start)
+    // The sell shortlist shares the first page with the original recipe cursor.
+    // Reserve space for a complete plan, including both MCP representations.
+    const sell = normalized.sellRecommendations
+    if (sell) {
+      const first = high > 0 ? 1 : 0
+      while (sell.items.length && !fits(buildPage(first))) {
+        sell.items.pop()
+        sell.truncated = true
+      }
+      if (!sell.items.length && sell.truncated) delete normalized.sellRecommendations
+    }
     if (high < 1) return buildPage(0)
     let best
     while (low <= high) {

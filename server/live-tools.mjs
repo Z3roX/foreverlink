@@ -9,6 +9,7 @@ import {craftShopping} from './craft-shopping.mjs'
 import {companionReleaseVersion, playerName} from './live-schema.mjs'
 import {legacyChallengeProgress} from './legacy-challenges.mjs'
 import {auctionDeposit, depositNote, saleCutPercent} from './auction-deposits.mjs'
+import {masterChef, sellRecommendations} from './sell-recommendations.mjs'
 import {reputationVendors} from './reputation-vendors.mjs'
 import helperRelease from '../data/helper-release.json' with {type: 'json'}
 
@@ -425,6 +426,7 @@ const dayOf = t => Math.floor(t / DAY)
 const today = now => iso(dayOf(now) * DAY)?.slice(0, 10)
 const fullSource = 'DungeonsForeverProf full scan'
 const unknownHouse = 'house-unknown'
+const sellGuidance = 'For what to sell next, use economy craft without filters and compare sellRecommendations, including items with no recorded sales.'
 
 export function fullScan(c, snapshot, snapChar, house) {
   const key = house === 'neutral' ? 'ahScanNeutral' : 'ahScan'
@@ -772,6 +774,7 @@ function myAuctions(live, snapshot, args, now, db) {
       [item, rows.filter(([at]) => at >= since && at <= now).reduce((sum, row) => sum + row[2], 0)]).filter(([, units]) => units)),
     recentPostings: recentPostings(postings, houses, results, since, now, name),
     ...(listings.length ? {depositNote: depositNote + ' Estimates use the lot size. Remaining time does not identify the original posting duration.'} : {}),
+    sellGuidance,
     notes: 'Listed combines last seen open units and recorded outcomes. Sell-through uses resolved units. House attribution uses matching owned sightings. Timing estimates use matching account posts and the first inbox read. Market drops describe all listings at that house. recentPostings are the account\'s own posts (unit price in copper); house is set only when one house has a matching own listing or sale at that unit price.'}
 }
 
@@ -849,6 +852,10 @@ function priceHistory(live, snapshot, args, now, db, reference) {
 // Merchant discount from the legacy tree (以物易物 / Barter), read from its effect text.
 function vendorDiscount(c, db, args = {}) {
   for (const t of c?.sections?.legacy?.data?.trees || []) for (const n of t.nodes || []) {
+    // The client can describe a single rank even when the character bought both.
+    if ((n.id === 110286 || /^(Bartering|以物易物)$/i.test(n.name)) && [1, 2].includes(n.rank)) {
+      return {fraction: n.rank * 0.05, from: zh(args) ? n.name || '以物易物' : spellName(db, n.spell, n.name) || 'Bartering', rank: n.rank, maxRank: 2}
+    }
     const m = n.rank > 0 && String(n.desc || '').match(/商人出售物品的金币价格降低(\d+)%|vendor prices? (?:are )?reduced by (\d+)%/i)
     if (m) {
       const pct = Number(m[1] || m[2])
@@ -867,7 +874,8 @@ export function vendorFacts(c, snapChar, snapshot) {
   for (const [k, [sell, buy, bind]] of Object.entries({...snapshot?.auctionItems?.vendor, ...snapChar?.savedRecipes?.vendor})) facts[k] = {sell, buy: buy != null ? Math.ceil(buy * (1 - off)) : null, bop: bind === 1, bind}
   for (const k of ['prices', 'pricesNeutral', 'pricesSaved']) for (const p of c?.sections?.[k]?.data?.prices || []) if (typeof p.vendor === 'number') {
     const bind = facts[p.id]?.bind ?? p.bind
-    facts[p.id] = {buy: null, ...facts[p.id], bind, bop: bind === 1, sell: p.vendor}
+    facts[p.id] = {buy: null, ...facts[p.id], bind, bop: bind === 1, sell: p.vendor,
+      sellStamp: {src: (c.sections[k].source || 'ForeverLink') + '/' + k, as_of: iso(c.sections[k].eventTime)}}
   }
   return facts
 }
@@ -1045,6 +1053,7 @@ function vendorFlips(live, snapshot, args, now, db, reference) {
     reagentCost: p.copper.allReagentsCost, vendorReturn: p.copper.vendorProductsNet, profitPerCraft: p.copper.vendorProfitBuyingAll,
     reagents: p.reagents, warnings: p.warnings, recommendBuy: p.warnings.length === 0}))
   return {character: id, buyAndVendor: list(faction, 'faction'), buyAtNeutralAndVendor: list(neutral, 'neutral'),
+    sellGuidance,
     crossHouse: resale, craftAndVendor: crafts, ...(reference?.used ? {regionReference: reference.summary()} : {}),
     directionNote: 'Use buyHouse and sellHouse as shown. Ask which direction only if the player did not specify it. Never swap the houses.',
     depositNote: depositNote + ' Vendor sales have no auction deposit. Cross-house profitEach includes the sale cut and excludes the refundable deposit.',
@@ -1400,6 +1409,7 @@ function craftPlan(live, snapshot, args, now, db, reference) {
       ? null : raw.reduce((sum, p) => sum + p.costForNeed, 0)}
   }
   const plans = [], matches = []
+  const chef = masterChef(c?.sections?.legacy)
   const discount = vendorDiscount(c) ? {src: (c.sections.legacy.source || 'ForeverLink') + '/legacy',
     as_of: iso(c.sections.legacy.eventTime)} : null
   const profTerm = String(args.profession || '').trim().toLowerCase()
@@ -1459,7 +1469,11 @@ function craftPlan(live, snapshot, args, now, db, reference) {
         return m?.sellThroughRate != null ? [[house, m]] : []
       }))
       const binding = f.bind == null ? null : f.bop
+      const bonus = makes && (canonProf(prof) === 'Cooking' || r.data.skillLine === 185) ? chef : null
+      // Value expected output without promising extra items in the shopping list.
+      const expected = bonus ? makes + bonus.chancePercent / 100 : makes
       const product = {item: x.item, name: itemName(x.item), perCraft: makes, total: makes == null ? null : makes * qty, auction: priceOf(out),
+        ...(bonus ? {masterChef: bonus, expectedPerCraft: expected} : {}),
         ...(nout ? {neutralAuction: priceOf(nout)} : {}), vendorSellEach: f.sell ?? null, bindOnPickup: binding,
         ...(Object.keys(sellThrough).length ? {sellThrough} : {})}
       const missingPrices = [...new Set([...known.filter(m => !m.unitCost).map(m => m.item),
@@ -1489,9 +1503,9 @@ function craftPlan(live, snapshot, args, now, db, reference) {
       if (all.total !== null && !incomplete && makes !== null) {
         const sellReagentsNet = reagents.every(m => m.resaleEach != null)
           ? Math.floor(reagents.reduce((s, m) => s + m.resaleEach * m.need, 0) * (1 - AH_CUT)) : null
-        const ahNet = out && binding === false ? Math.floor(out.copper * makes * qty * (1 - AH_CUT)) : null
-        const vendorNet = typeof f.sell === 'number' ? Math.floor(f.sell * makes * qty) : null
-        const neutralNet = nout && binding === false ? Math.floor(nout.copper * makes * qty * (1 - NEUTRAL_AH_CUT)) : null
+        const ahNet = out && binding === false ? Math.floor(out.copper * expected * qty * (1 - AH_CUT)) : null
+        const vendorNet = typeof f.sell === 'number' ? Math.floor(f.sell * expected * qty) : null
+        const neutralNet = nout && binding === false ? Math.floor(nout.copper * expected * qty * (1 - NEUTRAL_AH_CUT)) : null
         const comparableAH = out?.kind === 'lowest' ? ahNet : null
         const outlet = comparableAH !== null && comparableAH >= (vendorNet ?? -Infinity) ? 'auction' : vendorNet !== null ? 'vendor' : null
         const best = outlet === 'auction' ? comparableAH : vendorNet
@@ -1515,7 +1529,7 @@ function craftPlan(live, snapshot, args, now, db, reference) {
         const neutralSale = rank === 'neutral', vendorSale = !neutralSale && plan.copper.bestOutlet === 'vendor'
         const profit = neutralSale ? plan.copper.neutralProfitBuyingAll ?? null
           : plan.copper.bestOutlet === 'auction' ? plan.copper.bestProfitBuyingAll : null
-        plan.profitPerUnitCopper = profit === null ? null : Math.round(profit / (makes * qty))
+        plan.profitPerUnitCopper = profit === null ? null : Math.round(profit / (expected * qty))
         // A vendor buys any amount at once, so the planned batch is realised the same day.
         plan.profitPerDayCopper = vendorSale ? plan.copper.bestProfitBuyingAll : perDay(plan.profitPerUnitCopper, turnover)
         if (vendorSale) {
@@ -1547,7 +1561,11 @@ function craftPlan(live, snapshot, args, now, db, reference) {
   plans.sort((a, b) => Number(recommends(b)) - Number(recommends(a)) || tier(b) - tier(a) || score(b) - score(a) ||
     secondary(b) - secondary(a))
   const priced = plans.filter(p => p.copper)
+  const recommend = !filter && itemFilter == null && !profTerm && rank === 'turnover' && !(args.offset > 0)
   return {character: id, feed, quantity: qty, rankedBy: rank,
+    ...(recommend ? {sellRecommendations: sellRecommendations({plans, books: {faction: book, neutral: nbook},
+      captures: {bags, bank, mail}, saved: snapChar, facts, own, itemName, makers, recipeName: rname,
+      inbox: c?.sections?.auctionResults, auctionCost, discount})} : {}),
     counts: {recipes: plans.length, priced: priced.length,
       profitableBuyingAll: priced.filter(p => !p.warnings.length && p.copper.bestProfitBuyingAll > 0).length,
       vendorFlips: priced.filter(p => !p.warnings.length && p.copper.vendorProfitBuyingAll > 0).length},
@@ -1558,7 +1576,7 @@ function craftPlan(live, snapshot, args, now, db, reference) {
       merchantDiscount: (d => d ? `${Math.round(d.fraction * 1000) / 10}% off merchant prices from ${d.from} ${d.rank}/${d.maxRank} (legacy tree), applied to vendor-bought reagents` : 'none detected')(vendorDiscount(c, db, args)),
       auctionHouseCut: `${saleCutPercent.faction}% of the sale price at the faction house`,
       neutralAuctionHouse: 'Neutral prices use that house only. The sale cut is 15%. Reagents use the faction price book.',
-      deposit: 'Excluded from estimates.',
+      deposit: recommend ? 'Excluded from plans. sellRecommendations accounts for expected lost deposits.' : 'Excluded from estimates.',
       prices: 'Lowest prices are observed listings. Reference-only selling estimates carry low confidence and are excluded from profit comparisons.',
       reagents: 'reagentCostCopper sums each reagent need (quantity per craft times crafts) at its cost. Costs use the observed depth, merchant prices, or known recipes up to four levels deep. Multi-unit auction costs require enough observed depth.',
       shoppingList: 'Cash purchases after shared stock, using minimum recipe yields. Decision unit prices average the quantity being compared. Savings compare the remaining carts for buying and crafting.',
