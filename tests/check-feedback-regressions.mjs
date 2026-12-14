@@ -125,3 +125,20 @@ test('a stale saved hello record does not hide an addon that already writes newe
   assert.equal(loadedAddonVersion({client: {data: {version: '0.4.25'}}, sections: {exploration: {data: {}}}}), '0.4.28')
   assert.equal(loadedAddonVersion({client: {data: {version: '0.4.25'}}, sections: {}}), '0.4.25')
 })
+
+test('Overview, sources and the card report experience and the live level over a stale saved level', () => {
+  const saved = {...snapshot, characters: [{...snapshot.characters[0], level: 6}]}
+  const live = {currentCharacter: id, heartbeat: {at, companionVersion: '0.4.31'}, characters: {[id]: {sections: {
+    player: {eventTime: at, source: 'general.log', data: {level: 9, xp: 4000, xpMax: 6500, class: 'MAGE'}}}}}}
+  const state = assembleState(saved, live)
+  const overview = read(state, 'character', {view: 'overview'}, true)
+  const row = overview.characters.find(char => char.id === id)
+  assert.equal(row.level, 9)
+  const {level, xp, xpMax, xpToLevel, percent} = row.experience
+  assert.deepEqual({level, xp, xpMax, xpToLevel, percent}, {level: 9, xp: 4000, xpMax: 6500, xpToLevel: 2500, percent: 61.5})
+  assert.equal(overview.card.xpPercent, 61.5)
+  assert.equal(read(state, 'character', {view: 'sources'}).character.experience.xpToLevel, 2500)
+  const maxed = assembleState(saved, {...live, characters: {[id]: {sections: {
+    player: {eventTime: at, source: 'general.log', data: {level: 60, xp: 0, xpMax: 0}}}}}})
+  assert.equal(read(maxed, 'character', {view: 'overview'}).characters[0].experience, undefined)
+})

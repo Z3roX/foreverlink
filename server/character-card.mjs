@@ -1,6 +1,6 @@
 import {cardHtml} from './character-card-html.mjs'
 import {equipmentLoadout} from './gear-tools.mjs'
-import {characterCashObservation, observedCharacterName} from './live-tools.mjs'
+import {characterCashObservation, characterExperience, observedCharacterName} from './live-tools.mjs'
 
 const standardUri = 'ui://foreverlink/character-card-v1.html'
 const legacyUri = 'ui://foreverlink/character-card-skybridge-v1.html'
@@ -64,6 +64,7 @@ export function characterCard(view, out, input, lang) {
   const current = live?.characters?.[owner]
   const player = current?.sections?.player?.data
   const [copper, cashAt, cashSource] = characterCashObservation(snapshot, char, current)
+  const experience = characterExperience(current)
   const loadout = equipmentLoadout(gear, db, snapshot, char, current, lang)
   // Without addon equipment, the card shows the linked Armory character.
   const armory = !loadout && input.armory?.status === 'known' ? input.armory.data : null
@@ -83,6 +84,7 @@ export function characterCard(view, out, input, lang) {
     name: observedCharacterName(current, char) ?? null,
     race: shortText(char?.race ?? player?.race ?? armory?.race), class: shortText(player?.class ?? char?.job ?? armory?.class),
     level: observed(player?.level ?? char?.level ?? armory?.level),
+    ...(experience ? {xp: experience.xp, xpMax: experience.xpMax, xpPercent: experience.percent} : {}),
     copper, ...(cashAt ? {cash_as_of: cashAt} : {}), ...(cashSource ? {cash_source: cashSource} : {}),
     itemLevel: average === null ? null : Math.round(average * 10) / 10,
     resistances: Object.fromEntries(resistanceTypes.filter(key => observed(resistances?.[key]) !== null)

@@ -383,6 +383,15 @@ export function characterCurrencies(c) {
   return {list, source: sec.source || 'ForeverLink', as_of: iso(sec.eventTime)}
 }
 
+// Experience on the current level, from the addon's player section. Max-level characters report xpMax 0.
+export function characterExperience(c) {
+  const sec = c?.sections?.player
+  const {xp, xpMax, level} = sec?.data ?? {}
+  if (!Number.isSafeInteger(xp) || !Number.isSafeInteger(xpMax) || xp < 0 || xpMax <= 0 || xp > xpMax) return undefined
+  return {level: Number.isSafeInteger(level) ? level : null, xp, xpMax, xpToLevel: xpMax - xp,
+    percent: Math.floor(xp / xpMax * 1000) / 10, source: sec.source || 'ForeverLink', as_of: iso(sec.eventTime)}
+}
+
 function missing(c, kind, hint) {
   const u = c?.unavailable?.[kind]
   return {status: 'unknown', reason: u ? `Addon reported: ${u.reason}` : hint}

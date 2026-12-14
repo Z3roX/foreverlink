@@ -1,6 +1,6 @@
 import {byKey, english, placeName, spellName} from './name-catalog.mjs'
 import {blockedInstance, classicOrigin, foreverRaids, gateBeforeOpen, instanceInfo, raidSummary, unavailableInstance} from './forever-content.mjs'
-import { characterCashObservation, characterState, defaultCharacter, feedStatus, itemNames, observedCharacterName, profName, sectionFreshness } from './live-tools.mjs'
+import { characterCashObservation, characterExperience, characterState, defaultCharacter, feedStatus, itemNames, observedCharacterName, profName, sectionFreshness } from './live-tools.mjs'
 import {equipmentLoadout} from './gear-tools.mjs'
 import {ENCHANT_RULE} from './enchant-effects.mjs'
 import {statCaptures} from './compact-reads.mjs'
@@ -90,7 +90,8 @@ function onboarding({live, snapshot, char, id, c, base, tools, db, gear, histori
     character: id ? {id, name: observedCharacterName(c, char) ?? null, realm: p?.realm ?? null, level: p?.level ?? char?.level ?? null,
       class: p?.class ?? char?.job ?? null, race: char?.race ?? null, zone: (args.lang === 'en' ? placeName(db, p?.zone,
         p?.zone === p?.instance?.name ? p?.instance?.instanceID : undefined, 'instances') : p?.zone) ?? null,
-      copper: cash, cash_as_of: cashAt, cash_source: cashSource, goals: snapshot?.goals ?? null} : null,
+      copper: cash, cash_as_of: cashAt, cash_source: cashSource,
+      ...(characterExperience(c) ? {experience: characterExperience(c)} : {}), goals: snapshot?.goals ?? null} : null,
     status: id ? 'known' : 'unknown', feed: base.feed,
     as_of: latest([cashAt, ...Object.values(liveSections).map(s => s.as_of), ...Object.values(snapshot?.savedUTC || {})]),
     sources: {

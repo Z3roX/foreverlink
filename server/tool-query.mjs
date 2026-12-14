@@ -1,7 +1,7 @@
 import {factionName, placeName} from './name-catalog.mjs'
 import {classicOrigin, guardForever} from './forever-content.mjs'
 import {relevantNews} from './forever-news.mjs'
-import {liveTools, liveToolNames, liveQuery, defaultCharacter, characterCashObservation, vendorFacts, characterCurrencies, characterState, feedStatus, hearthstoneObservation, locationObservation, travelObservations, inventoryCapture, inventoryStamp, mailboxCapture, observedCharacterName, priceHistoryPointer, sectionFreshness, MAIL_UNREAD} from './live-tools.mjs'
+import {liveTools, liveToolNames, liveQuery, defaultCharacter, characterCashObservation, vendorFacts, characterCurrencies, characterExperience, characterState, feedStatus, hearthstoneObservation, locationObservation, travelObservations, inventoryCapture, inventoryStamp, mailboxCapture, observedCharacterName, priceHistoryPointer, sectionFreshness, MAIL_UNREAD} from './live-tools.mjs'
 import {inventoryLookup, inventoryNames, selectedStat} from './compact-reads.mjs'
 import {questTools, questChain} from './quest-tools.mjs'
 import {equipmentLoadout, gearTools, gearUpgrades, missingEquipment, upgradePerGold} from './gear-tools.mjs'
@@ -403,7 +403,10 @@ function queryTool(name, args, input, now, reference = null) {
         const saved = d?.characters?.find(row => row.id === char.id)
         const [cash, cashAt, cashSource] = characterCashObservation(d, saved, current)
         const currencies = characterCurrencies(current)
-        return {...char, copper: cash, cash_as_of: cashAt, cash_source: cashSource, ...(currencies ? {currencies} : {}), ...(char.id === id && characterName ? {name: characterName} : {})}
+        const experience = characterExperience(current)
+        const level = Number.isSafeInteger(current?.sections?.player?.data?.level) ? current.sections.player.data.level : char.level
+        return {...char, level, copper: cash, cash_as_of: cashAt, cash_source: cashSource, ...(experience ? {experience} : {}),
+          ...(currencies ? {currencies} : {}), ...(char.id === id && characterName ? {name: characterName} : {})}
       })}
     }
   }
