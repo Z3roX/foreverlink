@@ -148,8 +148,11 @@ function audit({snapshot, live, char, c, id, now, args, base, names, db, gear}) 
   const talents = sections.talents?.data
   const trees = talents?.groups?.find(g => g.group === talents.active)?.trees || talents?.groups?.[0]?.trees || []
   const order = trees.map((t, i) => [t.points || 0, ['bm', 'mm', 'surv'][i]]).sort((a, b) => b[0] - a[0])
-  const spec = args.spec ?? (order[0]?.[0] > (order[1]?.[0] ?? 0) ? order[0][1] : null)
-  const recommended = new Set([75, 5384, 136, 883, ...((spec ? rotations[spec] : null) ?? Object.values(rotations).flat())])
+  // The ability catalog, rotations and specs are Hunter data; other classes get only the rank and macro checks.
+  const job = sections.player?.data?.class ?? char?.job
+  const hunter = typeof job !== 'string' || job.toUpperCase() === 'HUNTER'
+  const spec = hunter ? args.spec ?? (order[0]?.[0] > (order[1]?.[0] ?? 0) ? order[0][1] : null) : null
+  const recommended = new Set(hunter ? [75, 5384, 136, 883, ...((spec ? rotations[spec] : null) ?? Object.values(rotations).flat())] : [])
   const using = new Set(), lowerRank = [], unknownMacroSpells = []
   const name = (id, fallback) => localName(families.get(id), args) ??
     (args.lang === 'en' ? spellName(db, id, fallback) : fallback) ?? null
@@ -197,7 +200,8 @@ function audit({snapshot, live, char, c, id, now, args, base, names, db, gear}) 
   return {...out, status: 'known', spec, sources: {spellbook: asOf(c, 'spellbook'), bars: asOf(c, 'actionbars'),
     macros: asOf(c, 'macros'), knowledge: snapshot?.knowledge?.sources?.DungeonsForeverClass ?? null},
     learned: known.size, occupiedSlots: bars.length, macroCount: macros?.length ?? null,
-    ...(known.has(75) ? {autoShot: {bound: using.has(75), triggeredByBoundShot}} : {}),
+    ...(hunter && known.has(75) ? {autoShot: {bound: using.has(75), triggeredByBoundShot}} : {}),
+    ...(hunter ? {} : {classNote: 'Missing and unlearned ability checks cover Hunters only. Action bars, macros and ranks are audited for every class.'}),
     missing: [...recommended].filter(id => known.has(id) && !covered(id))
       .map(id => ({id: known.get(id).id, name: name(id, known.get(id).name)})).slice(0, 20),
     unlearned: [...recommended].filter(id => families.has(id) && !known.has(id))

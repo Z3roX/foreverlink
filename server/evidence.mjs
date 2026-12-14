@@ -32,6 +32,7 @@ const liveReads = {
 const savedReads = {net_worth: ['bindings', 'ledger'], income: ['ledger', 'runs', 'nit'], farm_report: ['ledger', 'runs'],
   my_auctions: ['ledger'],
   raid_ready: ['reputation'], reputation_plan: ['rep', 'bindings'], attunements: ['attune', 'bindings'], next_steps: ['attune', 'bindings']}
+const loadoutSections = ['actionbars', 'macros', 'spellbook']
 const useSnapshot = new Set(['summary', 'character', 'professions', 'craft_plan', 'quest_chain', 'gear_upgrades', 'upgrade_per_gold',
   'price', 'price_history', 'net_worth', 'next_steps', 'raid_ready', 'loadout_audit', 'whoami'])
 const useQuestDB = new Set(['quests', 'quest_chain', 'reputation_plan', 'next_steps', 'raid_ready', 'whoami'])
@@ -46,7 +47,7 @@ export function evidenceFor(name, out, inputs, id, args, now = Date.now() / 1000
   const freshness = kind => sectionFreshness(c, kind, feed.confirmedAt)
   const exploration = name === 'character' && isExplorationSection(args?.section)
   const achievements = name === 'character' && isAchievementSection(args?.section)
-  const sectionOnly = name === 'character' && (exploration || achievements || ['bank', 'bags', 'mail', 'hearthstone', 'travel', 'location', 'pos', 'position', 'where'].includes(args?.section))
+  const sectionOnly = name === 'character' && (exploration || achievements || ['bank', 'bags', 'mail', 'hearthstone', 'travel', 'location', 'pos', 'position', 'where', ...loadoutSections].includes(args?.section))
   if (exploration && out.exploration?.as_of) put(out.exploration.src, out.exploration.as_of)
   const achievementCapture = achievements ? out.achievements : out.exploration?.achievement
   if (achievementCapture?.as_of) put(achievementCapture.src, achievementCapture.as_of, freshness('achievements'))
@@ -60,6 +61,8 @@ export function evidenceFor(name, out, inputs, id, args, now = Date.now() / 1000
   }
   if (sectionOnly && out.hearthstone?.src) put(out.hearthstone.src, out.hearthstone.as_of)
   if (sectionOnly && out.location?.src) put(out.location.src, out.location.as_of)
+  const loadout = sectionOnly && loadoutSections.includes(args.section) ? out[args.section] : null
+  if (loadout) put((loadout.src || loadout.source || 'ForeverLink') + '/' + args.section, loadout.as_of ?? loadout.eventTime, freshness(args.section))
   if (Array.isArray(out.travel) && c?.sections?.travel) {
     const {source, eventTime} = c.sections.travel
     put((source || 'ForeverLink') + '/travel', eventTime)

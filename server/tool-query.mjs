@@ -359,7 +359,10 @@ function queryTool(name, args, input, now, reference = null) {
     const travel = !field || field === 'travel' ? travelObservations(liveChar) : undefined
     if (field === 'travel') return travel ? {id, travel}
       : {id, status: 'unknown', value: null, why: 'No travel capture is available'}
-    const state = characterState(live, id, now, args.includeLoadout === true, args.lang === 'en' ? {db, snapshot: d} : null)
+    const loadoutSection = ['actionbars', 'macros', 'spellbook'].includes(field)
+    const state = characterState(live, id, now, args.includeLoadout === true || loadoutSection, args.lang === 'en' ? {db, snapshot: d} : null)
+    if (loadoutSection) return state?.[field] ? {id, [field]: state[field]}
+      : {id, status: 'unknown', value: null, why: 'No capture for the requested section'}
     const eq = equipmentLoadout(gear, db, d, cached, liveChar, args.lang)
     if (field === 'equipment' && !eq) return {id: id ?? null, status: 'unknown', value: null, why: missingEquipment(liveChar)}
     if (!cached && !state) return {id: id ?? null, status: 'unknown', value: null, why: 'No character capture is available'}
