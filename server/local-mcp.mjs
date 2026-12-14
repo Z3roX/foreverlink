@@ -53,13 +53,18 @@ function readLocalNames() {
 async function readState(name, now, args = {}, renderCard = false) {
   const lang = args.lang ?? 'zh'
   const scalar = compactScalar(name, args)
-  const [snapshot, live, catalog, market] = await Promise.all([
+  const [savedSnapshot, live, catalog, market] = await Promise.all([
     readJson(resolve(stateDir, 'latest.json')),
     readJson(resolve(stateDir, 'live-state.json')),
     (renderCard || (!scalar && loadCatalog(name))) ? readJson(resolve(stateDir, 'catalog.json')) : null,
     !scalar && needsMarket.has(name) ? readJson(resolve(stateDir, 'live-market.json')) : null,
   ])
-  const owner = snapshot?.characters?.[0]?.id ?? live?.currentCharacter
+  const active = live?.currentCharacter
+  const owner = active && Object.hasOwn(live?.characters ?? {}, active) ? active : savedSnapshot?.characters?.[0]?.id
+  // SavedVariables can still describe the previous character after the companion follows a live login.
+  const savedCharacter = savedSnapshot?.characters?.find(character => character.id === owner)
+  const snapshot = savedCharacter ? {...savedSnapshot, characters: [savedCharacter]} : null
+  const liveState = live && {...live, currentCharacter: owner ?? null}
   function history(kind, rows) {
     const captured = live?.[kind]
     const events = captured?.id === owner ? captured?.[rows] ?? [] : []
@@ -76,7 +81,7 @@ async function readState(name, now, args = {}, renderCard = false) {
   const needsEnchants = !scalar && needsEquipmentNames.has(name) && !catalog?.names?.enchants
   const names = needsNames || needsEnchants ? await readLocalNames() : null
   const db = names ? {...catalog, names: {...names, ...catalog?.names}} : catalog
-  const input = assembleState(snapshot, live && mergeMarket(live, market), db, {farm, combat, histories, news})
+  const input = assembleState(snapshot, liveState && mergeMarket(liveState, market), db, {farm, combat, histories, news})
   // Pending batches are applied through the retained history fields, as in the Worker.
   if (input.live) {
     delete input.live.farm
@@ -101,13 +106,21 @@ async function main() {
     const captureAge = now - capture?.eventTime
     const recentCapture = captureAge >= -60 && captureAge < 330
     const staleCapture = Number.isFinite(captureAge) && captureAge >= 330
+    // The addon deduplicates unchanged player records but sends periodic beats for that character.
+    const beat = input.live?.characters?.[input.owner]?.sections?.beat
+    const beatAge = beat?.source === 'general.log' ? now - beat.eventTime : NaN
+    const activeBeat = game === 'running' && liveLog && beatAge >= -60 && beatAge < 330 && beatAge <= captureAge
     const closedWithStaleCapture = game === 'closed' && staleCapture
-    console.log(JSON.stringify({snapshot: saved, character: saved ? 'resolved' : 'unresolved', game,
+    const livePlayer = liveLog && (recentCapture || activeBeat) && typeof capture.data?.class === 'string' &&
+      capture.data.class.trim() !== '' && Number.isSafeInteger(capture.data.level) && capture.data.level > 0
+    const resolved = saved || livePlayer
+    console.log(JSON.stringify({snapshot: saved, character: resolved ? 'resolved' : 'unresolved', game,
       capture: staleCapture ? 'stale' : liveLog ? 'live-log' : capture ? 'saved-variables' : 'missing',
       captureAgeSeconds: Number.isFinite(captureAge) ? Math.max(0, Math.round(captureAge)) : null,
+      addonHeartbeatAgeSeconds: Number.isFinite(beatAge) ? Math.max(0, Math.round(beatAge)) : null,
       companionHeartbeat: freshHeartbeat,
       ...(saved && freshHeartbeat && closedWithStaleCapture ? {hint: 'Log in and run /reload for a fresh capture.'} : {})}))
-    if (!saved || !freshHeartbeat || (!recentCapture && !closedWithStaleCapture)) process.exitCode = 1
+    if (!resolved || !freshHeartbeat || (!recentCapture && !activeBeat && !closedWithStaleCapture)) process.exitCode = 1
     return
   }
 
