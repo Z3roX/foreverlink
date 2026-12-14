@@ -6,6 +6,8 @@ export const AUCTION_STALE = 3 * AUCTION_HOUR
 export const AUCTION_MAX_AGE = 48 * AUCTION_HOUR
 export const AUCTION_ROW_BYTES = 1_800_000
 export const AUCTION_ITEM_LIMIT = 16
+// Only the internal sell comparison reads a wider set of cached summaries.
+export const SELL_ITEM_LIMIT = 4096
 export const AUCTION_MATCH_LIMIT = 96
 const minimumOverlap = 15
 export const DEFAULT_AUCTION_RULESET = 'normal'

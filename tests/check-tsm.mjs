@@ -227,6 +227,14 @@ const ring = ringRun(ringDoc)
 assert.deepEqual([ring.plans[0].salesBasis, ring.plans[0].salesPerDay, ring.plans[0].profitPerUnitCopper, ring.plans[0].profitPerDayCopper],
   ['region_reference', 2.5, 850, 2125])
 credited(ring.regionReference)
+const busyDoc = {...ringDoc, items: {...ringDoc.items, [RING]: [900, 900, 850, 0.2, 8300]}}
+const busyRing = callTool('craft_plan', {}, assembleState(ringSnapshot, ringLive, null,
+  {referencePrices: {region: 'US', doc: busyDoc}}), now).structuredContent
+assert.deepEqual([busyRing.plans[0].salesBasis, busyRing.plans[0].salesPerDay, busyRing.plans[0].profitPerDayCopper],
+  ['region_reference', 3, 2550])
+assert.match(busyRing.regionReference.about, /cap.*3 units.*day/i)
+assert.equal(busyRing.sellRecommendations.items[0].liquidity.salesPerDay, null)
+assert.equal(busyRing.sellRecommendations.items[0].profitPerDayCopper, null)
 const noRing = ringRun(null)
 assert.deepEqual([noRing.plans[0].salesBasis, noRing.plans[0].salesPerDay, noRing.plans[0].profitPerDayCopper], ['none', null, null])
 assert.equal(noRing.regionReference, undefined)

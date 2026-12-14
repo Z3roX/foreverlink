@@ -176,7 +176,7 @@ export class CloudAccount extends DurableObject {
     return row ? [{...row, selection: next.selection}] : []
   }
 
-  async #readPublicMarket({keys, items, days, owner, scans}) {
+  async #readPublicMarket({keys, items, days, owner, scans, sell}) {
     if (!publicAuctionsEnabled(this.env)) return []
     const market = auctionCoordinator(this.env)
     const selected = await Promise.all(keys.map(async fallback => {
@@ -196,7 +196,7 @@ export class CloudAccount extends DurableObject {
       }
       return {key: stored?.detected ?? fallback, selection: stored?.detected ? 'detected from your scan' : 'assumed'}
     }))
-    const quotes = await market.market(selected.map(row => row.key), items, days)
+    const quotes = await market.market(selected.map(row => row.key), items, days, sell)
     return quotes.map(row => ({...row, selection: selected.find(choice => choice.key === row.key)?.selection ?? 'assumed'}))
   }
 

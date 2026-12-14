@@ -2,6 +2,8 @@ import {buildCompactResult, buildToolResult, evidenceFor} from './evidence.mjs'
 import {compactView, executeTool} from './tool-query.mjs'
 import {characterCard} from './character-card.mjs'
 import {sectionFreshness} from './live-tools.mjs'
+import {guardForever} from './forever-content.mjs'
+import {bindSellPage} from './sell-recommendations.mjs'
 
 const communityGuidance = "For advice, first read the player's data with ForeverLink, then use web search if available for current WoW Forever community guides and discussions (Wowhead, official forums, Reddit, NGA for Chinese players), prefer Forever over Classic-era sources, cite the sources you use, never present memory as fact, and if no source is found, say so and label the answer an unverified suggestion."
 const groundingHint = 'For advice, read ForeverLink first, then search current Forever guides if able (Wowhead, official forums, Reddit, NGA for Chinese players). Prefer Forever to Classic. Cite sources or say none found and flag advice unverified. Never present memory as fact.'
@@ -159,8 +161,12 @@ export function callTool(name, args, input, now = Date.now() / 1000, {renderCard
   const offset = paged ? null : Number.isSafeInteger(args.offset) && args.offset >= 0 ? args.offset : 0
   const card = renderCard ? characterCard(name, out, input, args.lang ?? 'en') : null
   const isAdvisory = advisoryResults.get(name)
-  return buildToolResult(out, evidenceFor(name, out, input, args.id ?? input.owner, args, now), offset, card, replacer, {
-    craft: name === 'craft_plan' ? {referencePrices: input.referencePrices, now} : null,
+  const evidence = evidenceFor(name, out, input, args.id ?? input.owner, args, now)
+  const render = (data, publicMarket) => buildToolResult(data, evidence, offset, card, replacer, {
+    craft: name === 'craft_plan' ? {referencePrices: input.referencePrices, now, publicMarket} : null,
     grounding: isAdvisory && (data => isAdvisory(data) ? groundingHint : null),
   })
+  const result = render(out)
+  return out.sellRecommendations ? bindSellPage(out.sellRecommendations, result,
+    (sellRecommendations, market) => render({...out, sellRecommendations: guardForever(sellRecommendations)}, market)) : result
 }

@@ -187,7 +187,7 @@ export function referenceLookup(source, now = Date.now() / 1000, limit = MAX_REF
     },
     summary() {
       return shown.size ? {...header(), items: shown.size,
-        about: 'Region-wide TradeSkillMaster market values for comparison. They are not current listings and are never used in costs or profit. Where the player has no own sales evidence, soldPerDay may stand in as a region-wide sales rate in turnover estimates.'} : null
+        about: 'Region-wide TradeSkillMaster market values for comparison. They are not current listings and are never used in costs or profit. Craft plans cap the region_reference fallback at 3 units per day per seller when local evidence is missing. Sell recommendations exclude region rates.'} : null
     },
   }
 }

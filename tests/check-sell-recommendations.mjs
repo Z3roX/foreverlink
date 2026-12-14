@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
-import {assembleState} from '../server/mcp-core.mjs'
+import {assembleState, callTool} from '../server/mcp-core.mjs'
+import {withPublicMarket} from '../server/public-market-results.mjs'
 import {liveQuery} from '../server/live-tools.mjs'
 import {dispatchMcp} from '../server/worker.mjs'
 
@@ -347,4 +348,168 @@ test('the ranking rejects future, house-unknown, reference-only and untradeable 
   f.sections.ahScan.data.at = now - 60
   f.vendor[101][2] = 1
   assert.deepEqual(f.ranked(), [])
+})
+
+const publicLot = (p25, units = 40, removed = 2, low = p25) => [low, p25, p25 + 20, units, 5, removed, false]
+function publicHouse(house, current, age = 3600) {
+  const observedAt = (now - age) * 1000
+  const history = Object.fromEntries(Object.entries(current).map(([id, row]) => [id, {
+    hourly: [3, 2, 1, 0].map(hours => [observedAt - hours * 3600000, ...row]), daily: [],
+  }]))
+  return {house, region: 'eu', selection: 'detected from your scan', mapping: 'reported', label: house,
+    observedAt, fetchedAt: observedAt + 1000, current, history}
+}
+
+async function publicCraft(f, markets, referencePrices) {
+  f.snapshot.region = 'EU'
+  f.char.faction = 'Alliance'
+  const input = assembleState(f.snapshot, f.live, null, {referencePrices})
+  const args = {limit: 1}
+  const base = callTool('craft_plan', args, input, now)
+  const result = await withPublicMarket(base, 'craft_plan', args, input, null, async request => {
+    return markets.map(market => ({...market, ...Object.fromEntries(['current', 'history'].map(field =>
+      [field, Object.fromEntries(Object.entries(market[field]).filter(([id]) => request.items.includes(+id)))]))}))
+  }, now * 1000)
+  assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent)
+  assert.ok(Buffer.byteLength(JSON.stringify(result)) + 1024 <= 48 * 1024)
+  return result.structuredContent
+}
+
+test('new public quartiles reverse an old flip, using discounted timed removals at the destination', async () => {
+  const f = fixture()
+  f.recipes.length = 0
+  f.sections.ahScan.data.at = now - 15 * 3600
+  f.sections.ahScanNeutral.data.at = now - 20 * 3600
+  f.faction[0] = lot(101, 800)
+  f.neutral.push(lot(101, 350))
+  assert.equal(f.ranked()[0].buyHouse, 'neutral')
+  const data = await publicCraft(f, [publicHouse('faction', {101: publicLot(400, 12, 1, 5)}),
+    publicHouse('neutral', {101: publicLot(990)})])
+  const [row] = data.sellRecommendations.items
+  assert.deepEqual([row.source, row.buyHouse, row.bestHouse, row.unitCostCopper], ['flip', 'faction', 'neutral', 400])
+  assert.equal(row.action, 'post')
+  assert.ok(row.warnings.includes('bait_listing'))
+  assert.equal(row.houses.neutral.totalUnits, 40)
+  assert.equal(row.houses.neutral.unitPriceCopper, 990)
+  assert.equal(row.liquidity.salesBasis, 'public_removals')
+  assert.equal(row.liquidity.dropsPerDay, 48)
+  assert.equal(row.liquidity.salesPerDay, 3, 'limited to the first quartile on the buy side')
+  for (const quote of Object.values(row.houses)) {
+    assert.equal(quote.src, 'Blizzard Game Data API')
+    assert.equal(quote.ageSeconds, 3600)
+    assert.equal(quote.as_of, stamp(now - 3600))
+    assert.equal(quote.stale, false)
+  }
+  assert.equal(data.publicMarket.houses.length, 2)
+})
+
+test('houses select independently, a mixed-age flip requires verification, and zero supply invalidates a buy', async () => {
+  const f = fixture()
+  f.recipes.length = 0
+  f.sections.ahScanNeutral.data.at = now - 22 * 3600
+  f.neutral.push(lot(101, 800))
+  f.series.neutral[101] = history(800)
+  const fresh = publicHouse('faction', {101: publicLot(600)})
+  const stale = publicHouse('neutral', {101: publicLot(900)}, 5 * 3600)
+  const [row] = (await publicCraft(f, [fresh, stale])).sellRecommendations.items
+  assert.equal(row.unitCostCopper, 200)
+  assert.match(row.houses.faction.src, /full scan/)
+  assert.equal(row.houses.neutral.unitPriceCopper, 900)
+  assert.equal(row.houses.neutral.stale, true)
+  assert.ok(row.warnings.includes('mixed_age'))
+  assert.equal(row.action, 'verify')
+  assert.ok(row.profitPerDayCopper > 0)
+  const gone = publicHouse('neutral', {101: [null, null, null, 0, 0, 12, false]})
+  assert.deepEqual((await publicCraft(f, [fresh, gone])).sellRecommendations.items, [])
+})
+
+test('first page keeps five recommendations, public prices and a plan across 210 learned recipes', async () => {
+  const f = fixture()
+  f.live.updatedAt = now - 30
+  f.nodes.push({id: 110289, rank: 1})
+  f.sections.bags = capture({items: [[301, 1]]})
+  f.sections.bank = capture({items: []})
+  f.sections.mail = capture({mails: []})
+  for (let i = 0; i < 36; i++) f.sections['fixture' + i] = capture({})
+  f.sections.ahScan.data.at = f.sections.ahScanNeutral.data.at = now - 7200
+  f.recipes.length = f.faction.length = 0
+  const mats = [[301, 2], [302, 1]]
+  const faction = {}, neutral = {}
+  for (let item = 301; item <= 330; item++) {
+    f.faction.push(lot(item, 80))
+    f.series.faction[item] = history(70)
+    faction[item] = publicLot(40)
+    f.snapshot.auctionItems.itemNames[item] = 'Synthetic ingredient ' + item
+  }
+  for (let item = 1001; item <= 1210; item++) {
+    f.vendor[item] = [0, null, 0]
+    f.faction.push(lot(item, 2000 - item))
+    f.neutral.push(lot(item, 2100 - item))
+    f.series.faction[item] = history(800)
+    f.series.neutral[item] = history(900)
+    f.recipes.push(recipe(item, [...mats, [303 + item % 28, 1]]))
+    f.snapshot.auctionItems.itemNames[item] = 'Synthetic baked product ' + item
+    faction[item] = publicLot(600)
+    neutral[item] = publicLot(2 * item - 1200)
+  }
+  for (const profession of ['Alchemy', 'Tailoring', 'Leatherworking']) {
+    f.professions[profession] = capture({profession, recipes: f.recipes.splice(0, 50)})
+  }
+  const references = Object.fromEntries(Object.keys(faction).map(item => [item, [340, 345, 320, 0.4, 8300]]))
+  const data = await publicCraft(f, [publicHouse('faction', faction), publicHouse('neutral', neutral)],
+    {region: 'EU', doc: {updatedAt: stamp(now - 3600), items: references}})
+  assert.equal(data.counts.recipes, 210)
+  assert.equal(data.sellRecommendations.items.length, 5)
+  assert.ok(!data.sellRecommendations.truncated)
+  assert.ok(data.plans[0].shoppingList.items.length === 3 && data.page.nextOffset === data.plans.length)
+  assert.deepEqual(data.sellRecommendations.items.map(row => row.item), [1210, 1209, 1208, 1207, 1206])
+  const [top] = data.sellRecommendations.items
+  assert.equal(top.unitCostCopper, 145.45)
+  assert.equal(top.masterChef.rank, 1)
+  assert.equal(data.sellRecommendations.items[1].reagents[0].quoteFromItem, top.item)
+  assert.equal(data.sellRecommendations.items[1].reagents[2].unitCopper, 40)
+  assert.equal(top.liquidity.salesPerDay, 5.5)
+  assert.equal(data.regionReference.source, 'TradeSkillMaster')
+  assert.equal(top.reagents[0].ageSeconds, 3600)
+  assert.equal(top.reagents[0].src, 'Blizzard Game Data API')
+  assert.ok(data.publicMarket.houses.some(h => h.items.some(row => row.item === top.item)))
+})
+
+test('unknown and zero public movement stay distinct, and no supply is inferred across sources', async () => {
+  const f = fixture()
+  f.sections.ahScan.data.at = now - 7200
+  f.series.faction[101] = [[day - 1, 170, 170, 200]]
+  const single = publicHouse('faction', {101: publicLot(230, 10, 2)})
+  single.history[101].hourly = single.history[101].hourly.slice(-1)
+  const [unknown] = (await publicCraft(f, [single])).sellRecommendations.items
+  assert.equal(unknown.liquidity.salesPerDay, null)
+  assert.equal(unknown.action, 'test_batch')
+  const zero = publicHouse('faction', {101: publicLot(230, 10, 0)})
+  const [flat] = (await publicCraft(f, [zero])).sellRecommendations.items
+  assert.equal(flat.liquidity.salesPerDay, 0)
+  assert.equal(flat.action, 'avoid')
+  const old = publicHouse('faction', {101: publicLot(300)}, 50 * 3600)
+  const [local] = (await publicCraft(f, [old])).sellRecommendations.items
+  assert.equal(local.houses.faction.unitPriceCopper, 200)
+})
+
+test('a more recent full scan with no listing supersedes the old public quote', async () => {
+  const f = fixture()
+  f.faction.length = 0
+  const data = await publicCraft(f, [publicHouse('faction', {101: publicLot(420)})])
+  assert.deepEqual(data.sellRecommendations.items, [])
+})
+
+test('public removals alone can establish turnover for an observed cross-house item', async () => {
+  const f = fixture()
+  f.recipes.length = 0
+  delete f.series.faction[101]
+  f.sections.ahScan.data.at = f.sections.ahScanNeutral.data.at = now - 8000
+  f.neutral.push(lot(101, 350))
+  const data = await publicCraft(f, [publicHouse('faction', {101: publicLot(200, 160)}),
+    publicHouse('neutral', {101: publicLot(350)})])
+  const [row] = data.sellRecommendations.items
+  assert.equal(row.source, 'flip')
+  assert.equal(row.liquidity.salesPerDay, 24)
+  assert.equal(row.liquidity.salesBasis, 'public_removals')
 })

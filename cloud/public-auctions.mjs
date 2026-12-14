@@ -1,6 +1,6 @@
 import {DurableObject} from 'cloudflare:workers'
 import {
-  AUCTION_DAY, AUCTION_HOUR, AUCTION_ITEM_LIMIT, AUCTION_MATCH_LIMIT, AUCTION_MAX_AGE, AUCTION_STALE,
+  AUCTION_DAY, AUCTION_HOUR, AUCTION_ITEM_LIMIT, AUCTION_MATCH_LIMIT, AUCTION_MAX_AGE, AUCTION_STALE, SELL_ITEM_LIMIT,
   auctionCandidateKeys, auctionClient, auctionSlot, auctionTargets,
   fetchAuctionData, hasAuctionCredentials, packAuctionRows, parseAuctionIndex,
   summarizeAuctions, validAuctionItem,
@@ -52,7 +52,7 @@ export class PublicAuctionMarket extends DurableObject {
     return binding.get(binding.idFromName(`house:${region}:${id}`))
   }
 
-  async market(keys, items, days) {
+  async market(keys, items, days, sell = false) {
     if (!publicAuctionsEnabled(this.env)) return []
     const {kv} = this.ctx.storage
     const now = Date.now()
@@ -65,7 +65,7 @@ export class PublicAuctionMarket extends DurableObject {
       const mapping = kv.get(indexKey(slot.region))?.houses
       const id = mapping?.[slot.ruleset + '/' + slot.side] ?? null
       if (!old || old.id !== id || old.demandAt !== now) kv.put(stored, {...old, demandAt: now, id})
-      if (id && items.length) reads.push(this.#house(slot.region, id).quotes(items, days)
+      if (id && items.length) reads.push(this.#house(slot.region, id).quotes(items, days, now, sell)
         .then(quotes => quotes && {...slot, ...quotes}))
     }
     return (await Promise.allSettled(reads)).flatMap(row => row.status === 'fulfilled' && row.value ? [row.value] : [])
@@ -261,8 +261,8 @@ export class PublicAuctionMarket extends DurableObject {
     }
   }
 
-  quotes(items, days, now = Date.now()) {
-    return this.#quotes(items, days, now, AUCTION_ITEM_LIMIT)
+  quotes(items, days, now = Date.now(), sell = false) {
+    return this.#quotes(items, days, now, sell ? SELL_ITEM_LIMIT : AUCTION_ITEM_LIMIT, sell)
   }
 
   sample(items, at) {
@@ -272,7 +272,7 @@ export class PublicAuctionMarket extends DurableObject {
     return {observedAt: snapshot.observedAt, prices: Object.entries(snapshot.current).map(([id, values]) => [Number(id), values[0]])}
   }
 
-  #quotes(items, days, now, limit) {
+  #quotes(items, days, now, limit, sell = false) {
     const sql = this.#initHistory()
     const latest = sql.exec('SELECT * FROM auction_snapshots ORDER BY observed DESC LIMIT 1').toArray()[0]
     const feeds = this.ctx.storage.kv.get('feeds')
@@ -280,6 +280,22 @@ export class PublicAuctionMarket extends DurableObject {
     if (!latest || now - observedAt >= AUCTION_MAX_AGE) return null
     const wanted = [...new Set(items.filter(validAuctionItem))].slice(0, limit)
     const current = {}, history = {}
+    if (sell) {
+      // A whole recipe book would otherwise issue a SQL query per product and
+      // reagent. Read each cached shard once for the last three hourly intervals.
+      const ids = new Set(wanted)
+      for (const {observed, data} of sql.exec(`SELECT observed, data FROM auction_summaries
+          WHERE observed IN (SELECT observed FROM auction_snapshots ORDER BY observed DESC LIMIT 4)
+          ORDER BY observed`)) {
+        for (const [id, summary] of JSON.parse(data)) {
+          if (!ids.has(id)) continue
+          if (observed === latest.observed) current[id] = summary
+          const series = history[id] ??= {hourly: []}
+          series.hourly.push([observed, ...summary])
+        }
+      }
+      return {observedAt, fetchedAt: latest.fetched, current, history, complete: true}
+    }
     const dailySince = Math.floor(now / AUCTION_DAY) * AUCTION_DAY - (days - 1) * AUCTION_DAY
     const hourlySince = now - historyHours * AUCTION_HOUR
     const byShard = new Map()

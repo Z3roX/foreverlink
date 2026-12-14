@@ -139,6 +139,6 @@ test('Overview, sources and the card report experience and the live level over a
   assert.equal(overview.card.xpPercent, 61.5)
   assert.equal(read(state, 'character', {view: 'sources'}).character.experience.xpToLevel, 2500)
   const maxed = assembleState(saved, {...live, characters: {[id]: {sections: {
-    player: {eventTime: at, source: 'general.log', data: {level: 60, xp: 0, xpMax: 0}}}}}})
+    player: {eventTime: at, source: 'general.log', data: {level: 60, xp: 0, xpMax: 217400}}}}}})
   assert.equal(read(maxed, 'character', {view: 'overview'}).characters[0].experience, undefined)
 })

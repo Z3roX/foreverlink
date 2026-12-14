@@ -1,7 +1,9 @@
-// Read-only estimates from the character's two saved full scans. Keep the original
+// Read-only estimates from saved full scans and cached public summaries. Keep the original
 // price books intact for the craft plan, shopping list and exact-price reads.
 import {auctionDeposit, saleCutPercent} from './auction-deposits.mjs'
 import {craftShopping} from './craft-shopping.mjs'
+import {AUCTION_DAY, AUCTION_HOUR, AUCTION_MAX_AGE, AUCTION_STALE, PUBLIC_AUCTION_SOURCE,
+  SELL_ITEM_LIMIT, validAuctionItem} from './public-auctions.mjs'
 
 const DAY = 86400
 // Players scan by hand a few times a day. Older scans still rank, but need a recheck before posting.
@@ -53,6 +55,39 @@ function depthPrice(p, house) {
     stale: p.ageSeconds > STALE, bait, warnings}
 }
 
+// The snapshot records quantity-weighted quartiles, not the individual stacks.
+// At most ceil(total / 4) - 1 units can sit strictly below p25. Only flag bait
+// when that bound proves the unusually cheap level is small.
+function publicPrice(market, item, now) {
+  const {house, observedAt, current, history} = market
+  const [low, copper, , totalUnits, listings] = current[item] ?? []
+  if (!(copper > 0 && Number.isFinite(copper) && positive(totalUnits))) return null
+  const accessible = Math.ceil(totalUnits / 4)
+  const bait = low > 0 && low * 2 <= copper && accessible <= 3 && listings > 1
+  const stale = now - observedAt >= AUCTION_STALE
+  const warnings = []
+  if (bait) warnings.push('bait_listing')
+  if (stale) warnings.push('stale_scan')
+  return {house, copper, totalUnits, accessible, kind: 'lowest', depth: [[copper, accessible]],
+    seen: new Date(observedAt).toISOString(), source: PUBLIC_AUCTION_SOURCE,
+    ageSeconds: Math.round((now - observedAt) / 1000), stale, bait, warnings,
+    hourly: history?.[item]?.hourly ?? []}
+}
+
+// Removed units can include cancellations. Count only measured intervals that
+// the collector can compare. The first row has no start time in this window.
+function removalRate(rows) {
+  let units = 0, elapsed = 0, scans = 1
+  for (let i = 1; i < rows.length; i++) {
+    const gap = rows[i][0] - rows[i - 1][0], removed = rows[i][6]
+    if (!(gap > 0 && gap <= 2 * AUCTION_HOUR && Number.isFinite(removed) && removed >= 0)) continue
+    units += removed
+    elapsed += gap
+    scans++
+  }
+  return elapsed ? {scans, dropsPerDay: units * AUCTION_DAY / elapsed} : null
+}
+
 // Companion history has one row per UTC day. Compare only with previous days
 // at this house. A scan's reference is not an observed historical buyout.
 function historyFor(p, rows = []) {
@@ -66,18 +101,26 @@ function historyFor(p, rows = []) {
   const trend = {medianCopper, samples: n, changePercent,
     direction: !n ? 'unknown' : changePercent > 0 ? 'up' : changePercent < 0 ? 'down' : 'flat',
     src: p.house + ' daily lows / prior 14 days', as_of: n ? iso(prices.at(-1)[0] * DAY)?.slice(0, 10) : null}
+  // Never manufacture movement by joining a public supply count to an own
+  // scan. When public intervals are missing, compare only like-for-like days.
   const units = prior.filter(row => Number.isFinite(row[3]) && row[3] >= 0)
-  const removed = units.reduce((sum, row, i) => sum + Math.max(0, row[3] - (units[i + 1]?.[3] ?? p.totalUnits)), 0)
-  return {trend, scans: units.length + 1, dropsPerDay: units.length ? removed / (day - units[0][0]) : null}
+  if (!p.hourly) units.push([day, null, null, p.totalUnits])
+  const removed = units.slice(1).reduce((sum, row, i) => sum + Math.max(0, units[i][3] - row[3]), 0)
+  const span = units.length > 1 ? units.at(-1)[0] - units[0][0] : 0
+  return {trend, scans: Math.max(1, units.length), dropsPerDay: span > 0 ? removed / span : null,
+    as_of: p.hourly && span > 0 ? iso(units.at(-1)[0] * DAY)?.slice(0, 10) : p.seen}
 }
 
 function market(item, p, own, vendorSell, inbox) {
   const {house, totalUnits, copper} = p
   const history = own.live?.priceHistory?.[own.id]?.[house]?.[item]
-  const {trend, scans, dropsPerDay} = historyFor(p, history)
+  const daily = historyFor(p, history)
+  const {trend} = daily
+  const removals = p.hourly && removalRate(p.hourly)
+  const {scans, dropsPerDay} = removals ?? daily
   const {sold = 0, expired = 0, cancelled = 0} = own.byHouse[house][item] ?? {}
   const resolved = sold + expired + cancelled
-  const salesBasis = resolved ? 'own_sales' : dropsPerDay != null ? 'market_drops' : 'none'
+  const salesBasis = resolved ? 'own_sales' : removals ? 'public_removals' : dropsPerDay != null ? 'market_drops' : 'none'
   // Removals include cancellations and expiries. Credit half, with a further
   // discount for fewer than three intervals. No observation means no daily estimate.
   const rate = resolved ? sold / own.observedDays
@@ -94,8 +137,8 @@ function market(item, p, own, vendorSell, inbox) {
     (flooded ? 14 * movement / totalUnits : 1))
   const liquidity = {salesBasis, salesPerDay, scans, sold, expired, cancelled,
     ...(dropsPerDay != null ? {dropsPerDay: round(dropsPerDay)} : {}),
-    src: resolved ? 'ForeverLink/auctionResults + full scan' : 'Full scan + daily units',
-    as_of: resolved ? iso(inbox?.eventTime) : p.seen}
+    src: resolved ? 'ForeverLink/auctionResults' : removals || dropsPerDay == null ? p.source : 'Saved daily units',
+    as_of: resolved ? iso(inbox?.eventTime) : removals ? p.seen : daily.as_of}
 
   // Expected lost deposits per sale = deposit * failures / successes.
   // Without resolved outcomes use churn / supply as a daily sell-through proxy.
@@ -172,7 +215,7 @@ function stockCosts(captures, saved, facts) {
   return stock
 }
 
-const unsafe = ['stale_scan', 'insufficient_depth', 'check_binding', 'check_mail', 'unknown_deposit',
+const unsafe = ['mixed_age', 'stale_scan', 'insufficient_depth', 'check_binding', 'check_mail', 'unknown_deposit',
   'unpriced_reagent', 'unknown_yield', 'craft_comparison_limit']
 const priority = {post: 3, test_batch: 2, verify: 1, avoid: 0}
 const compare = (a, b) => priority[b.action] - priority[a.action] ||
@@ -181,7 +224,7 @@ const compare = (a, b) => priority[b.action] - priority[a.action] ||
 
 function candidate(item, cost, market, quotes, previouslySold, name) {
   const {house, quote, trend, liquidity} = market
-  const {unitCostCopper, source} = cost
+  const {unitCostCopper} = cost
   const {netPerUnitCopper} = quote
   const warnings = [...new Set([...cost.warnings, ...quote.warnings])]
   const profitPerUnitCopper = unitCostCopper == null || netPerUnitCopper == null ? null : round(netPerUnitCopper - unitCostCopper)
@@ -194,27 +237,66 @@ function candidate(item, cost, market, quotes, previouslySold, name) {
     : warnings.includes('vendor_pays_more') ? 'The vendor pays more than the expected auction proceeds.'
     : action === 'avoid' ? 'No positive return with observed turnover and listing costs.'
     : action === 'test_batch' ? 'Try a small batch at ' + house + ' first. Turnover is unknown.'
-    : (previouslySold ? 'Recent seller' : 'New idea') + ' at the ' + house + ' house, about ' +
-      profitPerDayCopper + ' copper/day after fees based on ' +
-      (liquidity.salesBasis === 'own_sales' ? 'your sales.' : 'listing churn.')
+    : (previouslySold ? 'Recent seller' : 'New idea') + ' at ' + house + ', ~' + profitPerDayCopper +
+      'c/day from ' + (liquidity.salesBasis === 'own_sales' ? 'your sales.' : 'churn.')
   return {item, name, ...cost, bestHouse: house, netPerUnitCopper, profitPerUnitCopper,
     marginPercent: netPerUnitCopper > 0 && profitPerUnitCopper != null ? round(100 * profitPerUnitCopper / netPerUnitCopper) : null,
     trend, liquidity: {...liquidity, salesPerDay}, profitPerDayCopper, previouslySold, action, warnings, reason, houses: quotes,
-    src: 'ForeverLink/' + source + ' + ' + house + ' scan', as_of: quote.as_of}
+    src: quote.src, as_of: quote.as_of}
+}
+
+// The shortlist is already stamped. Keep the source on every quote but avoid
+// the generic evidence walker adding copies to containers, nulls and warnings.
+export function compactSell(block) {
+  const seen = new Map()
+  const trend = ({direction, changePercent, as_of}) => as_of ? {direction, changePercent, as_of} : {direction}
+  return {...block, items: block.items.map(row => {
+    const {houses, liquidity, reagents, ...rest} = row
+    const quotes = {}
+    for (const [house, q] of Object.entries(houses)) {
+      const {unitPriceCopper, totalUnits, cutPercent, expectedDepositLossCopper, netPerUnitCopper,
+        stale, ageSeconds, src, as_of} = q
+      quotes[house] = {unitPriceCopper, totalUnits, cutPercent, expectedDepositLossCopper, netPerUnitCopper,
+        stale, ageSeconds, src, as_of, ...(q.warnings.length && house !== row.bestHouse ? {warnings: q.warnings} : {})}
+    }
+    const {sold, expired, cancelled, ...rates} = liquidity
+    const lines = reagents?.map(({name, bait, stale, trend: change, as_of, house, ...line}) => {
+      // Shared ingredients often dominate a page. Reference only identical
+      // quotes in a higher-ranked row, so trimming the tail cannot orphan one.
+      const key = [line.item, line.unitCopper, line.source, line.src, as_of].join('/')
+      if (seen.has(key)) return {item: line.item, quantity: line.quantity, quoteFromItem: seen.get(key)}
+      seen.set(key, row.item)
+      return {...line, ...(as_of !== row.as_of ? {as_of} : {}), ...(stale ? {stale} : {}), ...(bait ? {bait} : {}),
+        ...(change ? {trend: trend(change)} : {})}
+    })
+    return {...rest, houses: quotes, liquidity: sold || expired || cancelled ? liquidity : rates,
+      trend: row.trend.samples ? row.trend : trend(row.trend), ...(lines ? {reagents: lines} : {})}
+  })}
+}
+
+// Retain the unpaged comparison only for the lifetime of this call. The public
+// cache is asynchronous and runs after the synchronous MCP tool. Never serialize
+// the character, price books, or the callback into either representation.
+const queries = new WeakMap()
+export const sellQuery = result => queries.get(result)
+
+export function bindSellPage(block, result, render) {
+  const query = queries.get(block)
+  if (query) queries.set(result, {...query, render})
+  return result
 }
 
 export function sellRecommendations(ctx) {
-  const {plans, books, facts, captures, saved, own, itemName, inbox} = ctx
+  const {plans, facts, captures, saved, own} = ctx
   const stock = stockCosts(captures, saved, facts)
-  const recipes = new Map(), inputs = {}
+  const recipes = new Map(), materials = new Set()
   for (const plan of plans) {
     const item = plan.product.item
     if (!positive(item) || plan.onlyAt) continue
     if (!recipes.has(item)) recipes.set(item, [])
     recipes.get(item).push(plan)
     for (const r of plan.reagents) {
-      if (r.item in inputs || facts[r.item]?.buy > 0) continue
-      inputs[r.item] = depthPrice(books.faction[r.item], 'faction')
+      if (!(facts[r.item]?.buy > 0)) materials.add(r.item)
     }
   }
   const sold = new Set(own.results.filter(r => r.status === 'sold').map(r => r.item))
@@ -224,18 +306,51 @@ export function sellRecommendations(ctx) {
   const histories = own.live?.priceHistory?.[own.id]
   for (const house of houses) {
     for (const key of [...Object.keys(histories?.[house] ?? {}), ...Object.keys(own.byHouse[house])]) {
-      if (books.faction[key] && books.neutral[key]) items.add(Number(key))
+      if (validAuctionItem(+key)) items.add(+key)
     }
   }
+  const comparison = {ctx, stock, recipes, sold, items, materials}
+  const block = rank(comparison)
+  const wanted = new Set([...block.items.map(row => row.item), ...materials, ...items])
+  // Public removal history can establish turnover even for a cross-house
+  // listing with no personal sales or saved daily history. Give recipe, stock
+  // and existing shortlist IDs first claim on the bounded cache read.
+  for (const id of Object.keys(ctx.books.neutral)) {
+    if (wanted.size >= SELL_ITEM_LIMIT) break
+    if (ctx.books.faction[id]) wanted.add(Number(id))
+  }
+  const ids = [...wanted].filter(validAuctionItem).slice(0, SELL_ITEM_LIMIT)
+  queries.set(block, {ids, rank: (markets, now) => rank(comparison, markets, now, new Set(ids))})
+  return block
+}
+
+function rank({ctx, stock, recipes, sold, items, materials}, snapshots = [], now, requested) {
+  const {books, scanAt, facts, own, itemName, inbox} = ctx
+  const byHouse = new Map(snapshots.filter(m => m.observedAt <= now && now - m.observedAt < AUCTION_MAX_AGE)
+    .map(m => [m.house, m]))
+  const price = (item, house) => {
+    const ownPrice = depthPrice(books[house][item], house)
+    const market = byHouse.get(house)
+    if (!market || !requested.has(item)) return ownPrice
+    if (scanAt[house] <= now && scanAt[house] >= market.observedAt) return ownPrice
+    // A complete, newer snapshot can also tell us that an old lot is gone.
+    if (!market.complete && !market.current[item]) return ownPrice
+    return publicPrice(market, item, now)
+  }
+  const inputs = Object.fromEntries([...materials].map(item => [item, price(item, 'faction')]))
   const ranked = []
-  for (const item of items) {
+  const candidates = byHouse.size ? new Set([...items, ...requested]) : items
+  for (const item of candidates) {
     if (facts[item]?.bop || facts[item]?.bind === 4) continue
-    const prices = {}, markets = {}, quotes = {}
+    const prices = {faction: price(item, 'faction'), neutral: price(item, 'neutral')}
+    if (!stock.has(item) && !recipes.has(item)) {
+      const {faction, neutral} = prices
+      if (!faction || !neutral || faction.copper === neutral.copper) continue
+    }
+    const markets = {}, quotes = {}
     for (const house of houses) {
-      const p = depthPrice(books[house][item], house)
-      if (!p) continue
-      prices[house] = p
-      markets[house] = market(item, p, own, facts[item]?.sell, inbox)
+      if (!prices[house]) continue
+      markets[house] = market(item, prices[house], own, facts[item]?.sell, inbox)
       quotes[house] = markets[house].quote
     }
     if (!Object.keys(markets).length) continue
@@ -246,7 +361,7 @@ export function sellRecommendations(ctx) {
         const buy = prices[buyHouse], sell = quotes[buyHouse === 'faction' ? 'neutral' : 'faction']
         if (!(sell.salesPerDay > 0 && sell.netPerUnitCopper > buy.copper)) continue
         costs.push({source: 'flip', unitCostCopper: buy.copper, buyHouse, availableUnits: buy.accessible,
-          warnings: buy.warnings})
+          warnings: buy.stale === sell.stale ? buy.warnings : [...buy.warnings, 'mixed_age']})
       }
     }
     let best
@@ -264,8 +379,8 @@ export function sellRecommendations(ctx) {
   ranked.sort(compare)
   const shortlist = ranked.slice(0, 5)
   return {src: 'ForeverLink/saved sell estimates', as_of: shortlist.map(row => row.as_of).sort().at(-1) ?? null,
-    guidance: 'Prefer these estimates for sell advice. Compare new ideas with sales recorded in the last 30 days. Check prices before posting. An empty list means no eligible products with a priced house scan.',
-    basis: 'Copper per unit. Stock gain is over vendoring. Craft cost replaces all inputs. Prices use the lower quartile of captured depth after bait removal. Trends compare prior 14-day daily lows. Scans over 12 hours old still rank but require a price check before posting.',
-    turnover: 'Own sales first, otherwise half of daily unit drops discounted for sparse scans, thin supply or over 14 days of supply. Drops include cancellations and expiries. Each sale allows for lost 24h single-unit deposits using failures per sale or churn relative to supply. Unknown turnover assumes one failure for comparison only.',
+    guidance: 'Compare new ideas with the last 30 days of sales. Verify prices before posting.',
+    basis: 'Copper/unit over vendor or replacement cost. Newest per house. Own depth p25 after bait removal or public p25 (first quartile volume estimated). Reagents use faction. Trends vs prior 14-day house lows. Missing stamps inherit from parent. Verify own scans over 12h and public data at 3h.',
+    turnover: 'Own sales, else half of public removals or daily drops, discounted for sparse, thin or flooded markets. Removals include cancellations. Lost 24h deposits use failures per sale or churn/supply (one failure if unknown).',
     items: shortlist}
 }

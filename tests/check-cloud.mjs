@@ -427,7 +427,8 @@ await runtime(async f => {
     ...fixtures.a, generation, region: 'EU',
     characters: [{...fixtures.a.characters[0], faction: 'Alliance', auctionMarket: 'fixture-market',
       savedRecipes: {vendor: {2: [500, null, null]}, professions: {Tailoring: {name: 'Tailoring',
-        observedAt: scanAt, recipes: [{name: 'Fixture Cloth', spell: 80001, item: 3, min: 1, max: 1, mats: [[2, 1]]}]}}}}],
+        observedAt: scanAt, recipes: [{name: 'Fixture Cloth', spell: 80001, item: 3, min: 1, max: 1, mats: [[2, 1]]},
+          {name: 'Fixture Wrap', spell: 80002, item: 4, min: 1, max: 1, mats: [[2, 1]]}]}}}}],
     auctionScans: {'fixture-market': {faction: {at: scanAt, house: 'faction', prices: {2: [75, 4, 4, 75, [[75, 4]]]}}}},
   })
   const epoch = Math.floor(Date.now() / 1000)
@@ -474,6 +475,12 @@ await runtime(async f => {
     assert.equal(marketOf(await call(view, args)).minUnitPrice, 120, view)
   }
   const listingCount = blizzardRequests.length
+  const ranked = await call('craft', {limit: 1})
+  assert.equal(ranked.sellRecommendations.items[0].item, 4)
+  assert.equal(ranked.sellRecommendations.items[0].unitCostCopper, 120)
+  assert.equal(ranked.sellRecommendations.items[0].houses.faction.src, 'Blizzard Game Data API')
+  assert.equal(ranked.sellRecommendations.items[0].liquidity.salesPerDay, null)
+  assert.equal(marketOf(ranked).minUnitPrice, 120)
   assert.equal((await put(epoch - 10, epoch)).status, 204)
   assert.equal(marketOf(await call('history', {item: '2'})).preferred, 'ownScan')
   assert.deepEqual((await (await f.mcp(token, 'tools/list')).json()).result, before.result)
@@ -503,6 +510,9 @@ await runtime(async f => {
   const next = marketOf(await call('history', {item: '2', days: 2}))
   assert.equal(next.removedQuantity, 6)
   assert.equal(next.history.hourly.length, 2)
+  const wide = await house.quotes([...Array.from({length: 210}, (_, i) => 100 + i), 2], 0, Date.now(), true)
+  assert.equal(wide.current[2][5], 6)
+  assert.deepEqual(wide.history[2].hourly, next.history.hourly)
   assert.equal(next.history.hourly[1].at(-1), true)
   assert.equal((await call('price', {item: '4'})).publicMarket.houses[0].items[0].commodity, false)
   const updated = await readStorage()

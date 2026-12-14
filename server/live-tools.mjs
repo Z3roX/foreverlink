@@ -384,11 +384,14 @@ export function characterCurrencies(c) {
   return {list, source: sec.source || 'ForeverLink', as_of: iso(sec.eventTime)}
 }
 
+const MAX_LEVEL = 60
+
 // Experience on the current level, from the addon's player section. Max-level characters report xpMax 0.
 export function characterExperience(c) {
   const sec = c?.sections?.player
   const {xp, xpMax, level} = sec?.data ?? {}
-  if (!Number.isSafeInteger(xp) || !Number.isSafeInteger(xpMax) || xp < 0 || xpMax <= 0 || xp > xpMax) return undefined
+  // The client still reports the next level's requirement at the level cap.
+  if (level >= MAX_LEVEL || !Number.isSafeInteger(xp) || !Number.isSafeInteger(xpMax) || xp < 0 || xpMax <= 0 || xp > xpMax) return undefined
   return {level: Number.isSafeInteger(level) ? level : null, xp, xpMax, xpToLevel: xpMax - xp,
     percent: Math.floor(xp / xpMax * 1000) / 10, source: sec.source || 'ForeverLink', as_of: iso(sec.eventTime)}
 }
@@ -476,10 +479,15 @@ function houseUnknownPrices(c, snapshot, snapChar, now, wanted = null) {
 // One quote per item. The newest observation wins: Auctionator reads carry only a UTC day, so they beat
 // the newest full scan only from a later day. An item the newest full scan did not list keeps its older
 // price as kind 'last_seen' (stale, not current): it was not on sale when that scan ran.
-export function priceBook(c, snapshot, snapChar, now, house = 'faction', wanted = null) {
+export function priceBook(c, snapshot, snapChar, now, house = 'faction', wanted = null, scans = null) {
   const newest = fullScan(c, snapshot, snapChar, house)
   const scanAt = newest?.at > 0 ? newest.at : null
   const book = scanPrices(newest, house, now)
+  // Preserve the full scan before the regular price book considers day-only reads.
+  if (scans) {
+    scans.books[house] = {...book}
+    scans.scanAt[house] = scanAt * 1000
+  }
   const sec = c?.sections?.[house === 'neutral' ? 'pricesNeutral' : 'prices']
   const tagged = sec?.data?.market === house ? auctionatorBook(sec, house, now) : {}
   const unknown = houseUnknownPrices(c, snapshot, snapChar, now, wanted)
@@ -1334,23 +1342,26 @@ function craftPlan(live, snapshot, args, now, db, reference) {
   const yieldOf = x => x.min > 0 ? ((x.min + (x.max ?? x.min)) / 2) : null
   const sets = recipeSets(c, snapChar)
   const wanted = Object.values(sets).flatMap(p => (p.data.recipes || []).flatMap(r => [r.item, ...(r.mats || []).map(m => m[0])]))
-  const book = priceBook(c, snapshot, snapChar, now, 'faction', wanted)
-  const nbook = compact ? null : priceBook(c, snapshot, snapChar, now, 'neutral', wanted)
+  const filter = (args.recipe || '').toLowerCase()
+  const term = compact ? String(args.item).trim().toLowerCase() : args.item
+  const itemFilter = typeof term === 'string' && /^\d+$/.test(term) ? Number(term) : term
+  const rank = RANKS[args.sort] ? args.sort : 'turnover'
+  const profTerm = String(args.profession || '').trim().toLowerCase()
+  const recommend = !filter && itemFilter == null && !profTerm && rank === 'turnover' && !(args.offset > 0)
+  const scans = recommend ? {books: {}, scanAt: {}} : null
+  const book = priceBook(c, snapshot, snapChar, now, 'faction', wanted, scans)
+  const nbook = compact ? null : priceBook(c, snapshot, snapChar, now, 'neutral', wanted, scans)
   const facts = vendorFacts(c, snapChar, snapshot)
   const names = itemNames(c, snapChar, args, null, {...snapshot?.auctionItems?.itemNames, ...(zh(args) ? snapshot?.auctionItems?.itemNamesZh : {})})
   const itemName = item => zh(args) ? names[item] : englishItem(db, item, names[item], snapshot?.auctionItems?.itemNamesZh?.[item])
   const rname = recipeNamer(snapChar, args, db)
   const chineseRecipe = recipeNamer(snapChar, {lang: 'zh'}, db)
   const englishRecipe = recipeNamer(snapChar, {lang: 'en'}, db)
-  const filter = (args.recipe || '').toLowerCase()
-  const term = compact ? String(args.item).trim().toLowerCase() : args.item
-  const itemFilter = typeof term === 'string' && /^\d+$/.test(term) ? Number(term) : term
   const exactProduct = x => typeof itemFilter === 'number' ? x.item === itemFilter : exactName(itemFilter,
     snapshot?.auctionItems?.itemNames?.[x.item], snapshot?.auctionItems?.itemNamesZh?.[x.item],
     snapChar?.savedRecipes?.itemNames?.[x.item], snapChar?.savedRecipes?.itemNamesZh?.[x.item],
     db?.items?.[x.item]?.n, db?.items?.[x.item]?.zn, db?.names?.items?.[x.item], itemName(x.item),
     x.name, englishRecipe(x), chineseRecipe(x))
-  const rank = RANKS[args.sort] ? args.sort : 'turnover'
   const own = compact ? null : ownAuctionData(live, id, c, snapshot, snapChar, now)
   const byHouse = own?.byHouse
   const priceOf = p => p ? {...p} : null
@@ -1412,7 +1423,6 @@ function craftPlan(live, snapshot, args, now, db, reference) {
   const chef = masterChef(c?.sections?.legacy)
   const discount = vendorDiscount(c) ? {src: (c.sections.legacy.source || 'ForeverLink') + '/legacy',
     as_of: iso(c.sections.legacy.eventTime)} : null
-  const profTerm = String(args.profession || '').trim().toLowerCase()
   for (const [prof, r] of Object.entries(sets)) {
     if (profTerm && !prof.toLowerCase().includes(profTerm) && !String(profName(prof, {lang: 'zh'})).includes(profTerm) &&
         !String(profName(prof, {lang: 'en'}, db, r.data.skillLine)).toLowerCase().includes(profTerm)) continue
@@ -1525,6 +1535,8 @@ function craftPlan(live, snapshot, args, now, db, reference) {
       // Sell-through and timing already sit in product.sellThrough, so plans carry only the rates.
       const {ownSellThrough, medianTimeToSellSeconds, ...turnover} = f.bop ? {} : turnoverFor(own, x.item,
         rank === 'neutral' ? 'neutral' : 'faction', now, reference?.soldPerDay(x.item, true))
+      // A region-wide rate is only a weak fallback for one seller on one realm.
+      if (turnover.salesBasis === 'region_reference') turnover.salesPerDay = Math.min(3, turnover.salesPerDay)
       if (plan.copper) {
         const neutralSale = rank === 'neutral', vendorSale = !neutralSale && plan.copper.bestOutlet === 'vendor'
         const profit = neutralSale ? plan.copper.neutralProfitBuyingAll ?? null
@@ -1561,9 +1573,8 @@ function craftPlan(live, snapshot, args, now, db, reference) {
   plans.sort((a, b) => Number(recommends(b)) - Number(recommends(a)) || tier(b) - tier(a) || score(b) - score(a) ||
     secondary(b) - secondary(a))
   const priced = plans.filter(p => p.copper)
-  const recommend = !filter && itemFilter == null && !profTerm && rank === 'turnover' && !(args.offset > 0)
   return {character: id, feed, quantity: qty, rankedBy: rank,
-    ...(recommend ? {sellRecommendations: sellRecommendations({plans, books: {faction: book, neutral: nbook},
+    ...(recommend ? {sellRecommendations: sellRecommendations({plans, ...scans,
       captures: {bags, bank, mail}, saved: snapChar, facts, own, itemName, makers, recipeName: rname,
       inbox: c?.sections?.auctionResults, auctionCost, discount})} : {}),
     counts: {recipes: plans.length, priced: priced.length,

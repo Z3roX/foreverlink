@@ -1,4 +1,5 @@
 import {fullScan, priceBook, recipeSets} from './live-tools.mjs'
+import {sellQuery} from './sell-recommendations.mjs'
 import {REFERENCE_CREDIT, REFERENCE_LINK, REFERENCE_SOURCE, referenceLookup} from './reference-prices.mjs'
 import {
   AUCTION_HOUR, AUCTION_ITEM_LIMIT, AUCTION_MAX_AGE, AUCTION_STALE, PUBLIC_AUCTION_CREDIT, PUBLIC_AUCTION_SOURCE,
@@ -121,29 +122,34 @@ export async function withPublicMarket(result, name, args, input, armory, load, 
   const live = input.live?.characters?.[input.owner]
   const region = input.snapshot?.region || input.live?.region || armory?.link?.region
   const faction = live?.sections?.player?.data?.faction ?? char?.faction ?? armory?.result?.data?.faction
-  const items = resultItems(name, args, result.structuredContent, live, char)
+  let items = resultItems(name, args, result.structuredContent, live, char)
   if (region?.toLowerCase?.() === 'cn') return withWuxianMarket(result, args, input, load, char, live, faction, items, now)
   const keys = auctionDemand(region, faction)
   if (!keys.length) return result
 
   const days = name === 'price_history' ? Math.max(1, Math.min(60, Number.isFinite(args.days) ? Math.floor(args.days) : 14)) : 0
   const scans = Object.fromEntries(['faction', 'neutral'].map(house => [house, fullScan(live, input.snapshot, char, house)]))
-  const quotes = await load({keys, items, days, owner: input.owner,
+  // Rank every eligible item before selecting the small public display block.
+  const query = sellQuery(result)
+  const quotes = await load({keys, items: query?.ids ?? items, days, owner: input.owner,
+    ...(query ? {sell: true} : {}),
     scans: Object.fromEntries(Object.entries(scans).map(([house, scan]) => [house, auctionScanSample(scan, now)]))})
+  const sell = query && quotes.length ? query.rank(quotes, now) : null
+  if (sell) items = [...new Set([...sell.items.map(row => row.item), ...items])].slice(0, AUCTION_ITEM_LIMIT)
   const sources = []
   const tsm = referenceLookup(input.referencePrices, now / 1000)
   let tsmUsed = false, historyUsed = false
   for (const market of quotes) {
     if (['faction', 'neutral'].includes(args.house) && args.house !== market.house) continue
     const age = Math.max(0, now - market.observedAt)
-    if (!Number.isFinite(age) || age >= AUCTION_MAX_AGE) continue
+    if (!Number.isFinite(age) || market.observedAt > now || age >= AUCTION_MAX_AGE) continue
     const scan = scans[market.house]
     const scanAt = Number.isFinite(scan?.at) && scan.at * 1000 <= now ? scan.at * 1000 : 0
     const book = scanAt < market.observedAt ? priceBook(live, input.snapshot, char, now / 1000, market.house, items) : {}
     const rows = []
     for (const item of items) {
       const summary = market.current[item]
-      const history = market.history[item]
+      const history = !sell && market.history?.[item]
       if (!summary && !history) continue
       const values = summary ? unpackAuctionSummary(summary) : null
       const soldPerDay = market.region.toUpperCase() === input.referencePrices?.region ? tsm.soldPerDay(item, true) : null
@@ -158,10 +164,11 @@ export async function withPublicMarket(result, name, args, input, armory, load, 
       fetchedAt: new Date(market.fetchedAt).toISOString(), as_of: new Date(market.observedAt).toISOString(),
       ageHours: Math.round(age / AUCTION_HOUR * 100) / 100, stale: age >= AUCTION_STALE, items: rows})
   }
-  if (!sources.length) return result
+  if (!sources.length) return sell ? query.render(sell) : result
   const header = {source: PUBLIC_AUCTION_SOURCE, credit: PUBLIC_AUCTION_CREDIT, estimates: true, note: estimateNote,
     ...(tsmUsed ? {daysOfSupplyReference: {source: REFERENCE_SOURCE, credit: REFERENCE_CREDIT,
       link: REFERENCE_LINK, as_of: tsm.updatedAt}} : {})}
+  if (sell) return query.render(sell, {...header, houses: sources})
   const enriched = addBlock(result, {...header, ...(historyUsed ? {historyColumns} : {}), houses: sources})
   if (enriched) return enriched
   // Make room without removing original facts or changing the pagination cursor.

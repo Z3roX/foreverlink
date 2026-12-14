@@ -3,6 +3,7 @@ import {referenceLookup, REFERENCE_SOURCE} from './reference-prices.mjs'
 import {needsCatalog, needsEquipmentNames} from './tool-query.mjs'
 import {isExplorationSection} from './exploration.mjs'
 import {isAchievementSection} from './achievements.mjs'
+import {compactSell} from './sell-recommendations.mjs'
 
 // Fields with no capture time keep a null timestamp. Mixed calculations list their input feeds.
 const iso = value => {
@@ -243,8 +244,10 @@ export function buildToolResult(out, evidence, offset = 0, card = null, replacer
     return encoder.encode(JSON.stringify(result)).byteLength + envelope <= MAX_RESPONSE
   }
   if (craft && Array.isArray(out.plans)) {
-    const {plans, ...summary} = out
+    const {plans, sellRecommendations, ...summary} = out
     const normalized = visit(summary, evidence, 64)
+    if (sellRecommendations) normalized.sellRecommendations = compactSell(sellRecommendations)
+    if (craft.publicMarket) normalized.publicMarket = craft.publicMarket
     const start = offset ?? 0
     const page = (end, why) => ({src: 'ForeverLink/response budget', as_of: evidence.as_of, truncated: true, offset: start,
       ...(end < plans.length ? {nextOffset: end} : {}), why})
@@ -262,18 +265,38 @@ export function buildToolResult(out, evidence, offset = 0, card = null, replacer
     }
     let low = 1
     let high = Math.min(24, plans.length - start)
-    // The sell shortlist shares the first page with the original recipe cursor.
-    // Reserve space for a complete plan, including both MCP representations.
+    // Keep the five comparisons ahead of unrelated section timestamps and
+    // extra public detail. Both MCP representations share this byte budget.
     const sell = normalized.sellRecommendations
-    if (sell) {
-      const first = high > 0 ? 1 : 0
-      while (sell.items.length && !fits(buildPage(first))) {
-        sell.items.pop()
-        sell.truncated = true
+    const first = high > 0 ? 1 : 0
+    if (sell && !fits(buildPage(first))) {
+      const stamps = normalized.feed?.sectionObservations
+      if (stamps) {
+        const relevant = new Set([...liveReads.craft_plan, 'bags', 'bank', 'mail', 'src', 'as_of', 'why'])
+        normalized.feed.sectionObservations = Object.fromEntries(Object.entries(stamps).filter(([key]) => relevant.has(key)))
       }
-      if (!sell.items.length && sell.truncated) delete normalized.sellRecommendations
+      // The combined source can list every profession, inventory location and
+      // scan. Summary groups inherit identical stamps from the response root.
+      for (const group of [normalized.counts, normalized.assumptions, normalized.feed, normalized.feed?.sectionObservations]) {
+        if (group?.src === normalized.src) {
+          delete group.src
+          if (group.as_of === normalized.as_of) delete group.as_of
+        }
+      }
+      if (craft.publicMarket && !fits(buildPage(first))) {
+        normalized.publicMarket = {...craft.publicMarket, truncated: true,
+          houses: craft.publicMarket.houses.map(h => ({...h, items: h.items.slice(0, 1)}))}
+      }
     }
-    if (high < 1) return buildPage(0)
+    const trimSell = () => {
+      sell.items.pop()
+      sell.truncated = true
+      if (!sell.items.length) delete normalized.sellRecommendations
+    }
+    if (!first) {
+      while (sell?.items.length && !fits(buildPage(0))) trimSell()
+      return buildPage(0)
+    }
     let best
     while (low <= high) {
       const count = Math.floor((low + high) / 2)
@@ -292,10 +315,16 @@ export function buildToolResult(out, evidence, offset = 0, card = null, replacer
       plan => { const {warnings, stalePrices, product: {auction, neutralAuction, sellThrough, ...product}, ...rest} = plan; return {...rest, product} },
     ]
     let reduced = plans[start]
+    const trimmed = plans.slice()
     for (const step of slim) {
       reduced = step(reduced)
-      const trimmed = plans.slice()
       trimmed[start] = {...reduced, trimmed: 'Detail fields were removed to fit the response budget. shoppingList and decisions are complete.'}
+      const result = buildPage(1, trimmed)
+      if (fits(result)) return result
+    }
+    // Only drop whole recommendations after trying the smallest complete plan.
+    while (sell?.items.length) {
+      trimSell()
       const result = buildPage(1, trimmed)
       if (fits(result)) return result
     }
