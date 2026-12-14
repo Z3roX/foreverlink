@@ -563,7 +563,7 @@ await runtime(async f => {
   assert.ok(picked['us/normal/neutral'].demandAt)
   assert.equal(picked['us/pvp/neutral'].demandAt, undefined)
   const privateData = (await (await f.account(account.account_id)).inspect()).data
-  assert.equal(privateData['public-auction-selection:fixture-a:us/normal/alliance'].detected, 'us/pvp/alliance')
+  assert.equal(privateData['public-auction-selection:fixture-market:us/normal/alliance'].detected, 'us/pvp/alliance', 'detection is shared by every character on the realm and faction')
   const busy = (await call('900')).publicMarket.houses[0].items[0]
   assert.equal(busy.listingCount, 185_000)
   assert.equal(busy.totalQuantity, 255_000)

@@ -442,7 +442,16 @@ const entity = shape({n: maybeText, zn: text, at: tuple(3, text, maybeNumber, ma
 const enchant = {name: maybeText, nameZh: text, spell: number, slot: maybeText}
 const catalogNames = shape({
   ...Object.fromEntries(['items', 'quests', 'spells', 'skills', 'recipeAliases', 'recipes', 'professions',
-    'places', 'maps', 'instances', 'factionIds', 'bosses', 'labels', 'gearSources', 'legacyTrees', 'sources'].map(key => [key, names])),
+    'places', 'maps', 'instances', 'factionIds', 'bosses', 'labels', 'gearSources', 'legacyTrees'].map(key => [key, names])),
+  // read_names groups file timestamps by addon. Keep the most recent stamp without storing paths.
+  sources: keyed(value => {
+    if (!record(value)) return text(value)
+    let latest = 0
+    for (const at of Object.values(value)) {
+      if (typeof at === 'string' && /^\d{4}-\d\d-\d\dT/.test(at)) latest = Math.max(latest, Date.parse(at) || 0)
+    }
+    return latest ? {latest: new Date(latest).toISOString()} : undefined
+  }),
   enchants: numeric(shape({...enchant, variants: keyed(shape(enchant))})), enchantSlots: strings, classTalents: keyed(numbers),
 })
 const gear = shape({version: number, as_of: text, generation: number, items: numeric(tuple(7, text, maybeNumber,

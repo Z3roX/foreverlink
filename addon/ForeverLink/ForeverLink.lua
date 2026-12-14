@@ -3,7 +3,7 @@
 -- Read-only: it never acts on the character, the auction house or other players.
 
 local ADDON_NAME, addon = ...
-local VERSION = "0.4.31"
+local VERSION = "0.4.32"
 local PREFIX = "FLK1"
 local CHUNK = 800        -- characters of payload per line (whisper sink uses 200)
 local session = string.format("%x", (time() % 1048576) * 1000 + math.random(0, 999))
@@ -199,6 +199,10 @@ local function chunks(body, size)
   return out
 end
 
+local function writePart(sink, record, kind, part, total, at, chunk)
+  return writeLine(sink, string.format("%s %s %d %s %d/%d %d %s", PREFIX, session, record, kind, part, total, at, chunk))
+end
+
 local function emit(kind, payload, force)
   local ok, body = pcall(json, payload)
   if not ok then
@@ -223,15 +227,15 @@ local function emit(kind, payload, force)
     local previous = kind == "achievements" and "achievements.unavailable" or "achievements"
     db.last[previous], lastHash[previous] = nil, nil
   end
-  if kind ~= "ahScan" and kind ~= "moneyLoot" and kind ~= "death" and kind ~= "combatIdentity" and kind ~= "threat" then
+  if kind ~= "moneyLoot" and kind ~= "death" and kind ~= "combatIdentity" and kind ~= "threat" then
     db.last[kind] = { t = time(), body = body, owner = characterKey(), session = session }
   end
   local now = time()
-  local targets = (kind == "ahScan" or kind == "combatIdentity") and {"clog"} or activeSinks()
+  local targets = kind == "combatIdentity" and {"clog"} or activeSinks()
   for _, sinkName in ipairs(targets) do
     local list = chunks(body, sinkName == "whisper" and 200 or CHUNK)
     for part, chunk in ipairs(list) do
-      writeLine(sinkName, string.format("%s %s %d %s %d/%d %d %s", PREFIX, session, seq, kind, part, #list, now, chunk))
+      writePart(sinkName, seq, kind, part, #list, now, chunk)
     end
   end
 end
@@ -1609,41 +1613,234 @@ local function collectMail()
     unresolved = unresolved > 0 and unresolved or nil, mails = mails }
 end
 
-local function emitAuctionScan(openedAt)
-  if not (db.sinks.clog and C_Log and C_Log.LogMessage) then return end
-  local prof = type(DungeonsForeverProfDB) == "table" and DungeonsForeverProfDB.prof
-  local scans = type(prof) == "table" and prof.auctionFullScans
-  if type(scans) ~= "table" then return end
-  local best, at = nil, db.lastAuctionScanAt or 0
-  for _, batch in pairs(scans) do
-    if type(batch) == "table" and (batch.c == true or batch.c == 1) and type(batch.completedAt) == "number"
-        and batch.completedAt >= openedAt and batch.completedAt > at then
-      best, at = batch, batch.completedAt
-    end
+-- Full scans belong to the visit that received the list. Never attach a working
+-- buffer (or any of the original auction tuples) to SavedVariables' ahVisits.
+local auctionScan = {}
+do
+  local visit
+  local function secret(v)
+    return issecretvalue and issecretvalue(v)
   end
-  if not best then return end
-  local items, ref, covered = {}, {}, {}
-  for _, field in ipairs({"items", "ref"}) do
-    local rows = best[field]
-    for id, row in pairs(type(rows) == "table" and rows or {}) do
-      if type(id) == "number" and not covered[id] and type(row) == "table"
-          and type(row.p) == "number" and row.p > 0 and type(row.q) == "number" then
-        local depth, levels = {}, type(row.d) == "table" and row.d or {}
-        for i = 1, 5 do
-          local level = levels[i]
-          if type(level) ~= "table" or type(level[1]) ~= "number" or level[1] <= 0
-              or type(level[2]) ~= "number" or level[2] <= 0 then break end
-          depth[i] = {level[1], level[2]}
+  local function positive(v)
+    return not secret(v) and type(v) == "number" and v > 0 and v < math.huge
+  end
+
+  -- Bound JSON and log work too. Prepare every part before sending the first,
+  -- then use one sequence and timestamp even if other records interleave.
+  local function publish(v, scan)
+    if not scan or scan.at <= (db.lastAuctionScanAt or 0) or not db.sinks.clog then return end
+    if v.writing then v.queued = scan; return end
+    v.writing = scan.at
+    local items, total = #scan.items, #scan.items + #scan.ref
+    local size = total > 512 and 1600 or CHUNK
+    local parts, index, tail = {}, 1, '{"at":' .. scan.at .. ',"items":['
+    local beginRef = '],"market":"' .. v.market .. '","ref":['
+    local record, sentAt, part
+    -- An item that needed a retry can change position on a repeat notification.
+    -- Compare by item ID during Auctionator's cooldown, ignoring order and time.
+    local same = v.sent and scan.at - v.sent.at < 900 and v.sent.total == total
+    local encoded = not v.close and {}
+    local function step()
+      if not record then
+        local out = {tail}
+        for i = index, math.min(index + 199, total) do
+          if i == items + 1 then out[#out + 1] = beginRef
+          elseif i > 1 then out[#out + 1] = "," end
+          local row = scan.items[i] or scan.ref[i - items]
+          local body = json(row)
+          if same and v.sent.rows[row[1]] ~= body then same = false end
+          if encoded then encoded[row[1]] = body end
+          out[#out + 1] = body
+          index = i + 1
         end
-        if #depth > 0 then items[#items + 1] = {id, depth[1][1], depth[1][2], row.q, row.p, depth}
-        else ref[#ref + 1] = {id, row.p, row.q} end
-        covered[id] = true
+        if index > total then
+          if same then return end
+          if #scan.ref == 0 then out[#out + 1] = beginRef end
+          out[#out + 1] = scan.unresolved and '],"unresolved":' .. scan.unresolved .. '}' or "]}"
+        end
+        local batch = chunks(table.concat(out), size)
+        if index <= total then tail = table.remove(batch) end
+        for _, chunk in ipairs(batch) do parts[#parts + 1] = chunk end
+        if #parts > 4096 then return end -- never send a truncated book
+        if index <= total then return true end
+        seq = seq + 1
+        record, sentAt, part = seq, time(), 1
+      end
+      for i = part, math.min(part + 31, #parts) do
+        if not writePart("clog", record, "ahScan", i, #parts, sentAt, parts[i]) then return end
+        part = i + 1
+      end
+      if part <= #parts then return true end
+      db.lastAuctionScanAt = math.max(db.lastAuctionScanAt or 0, scan.at)
+      v.sent = {at = scan.at, total = total, rows = encoded}
+    end
+    local function tick()
+      local ok, more = pcall(step)
+      if ok and more then C_Timer.After(0, tick); return end
+      local queued = v.queued
+      v.writing, v.queued = nil, nil
+      if queued then publish(v, queued) end
+    end
+    C_Timer.After(0, tick)
+  end
+
+  local function fallback(v, at)
+    local prof = type(DungeonsForeverProfDB) == "table" and DungeonsForeverProfDB.prof
+    local scans = type(prof) == "table" and prof.auctionFullScans
+    if type(scans) ~= "table" then return end
+    local best
+    for _, batch in pairs(scans) do
+      if type(batch) == "table" and not secret(batch.c) and (batch.c == true or batch.c == 1)
+          and positive(batch.completedAt) and batch.completedAt >= v.open and batch.completedAt <= v.close
+          and batch.completedAt > at then
+        best, at = batch, batch.completedAt
       end
     end
+    if not best then return end
+    local items, ref, covered = {}, {}, {}
+    for _, field in ipairs({"items", "ref"}) do
+      local rows = best[field]
+      for id, row in pairs(type(rows) == "table" and rows or {}) do
+        if positive(id) and not covered[id] and type(row) == "table" and positive(row.p) and positive(row.q) then
+          local depth, levels = {}, type(row.d) == "table" and row.d or {}
+          for i = 1, 5 do
+            local level = levels[i]
+            if type(level) ~= "table" or not positive(level[1]) or not positive(level[2]) then break end
+            depth[i] = {level[1], level[2]}
+          end
+          if #depth > 0 then items[#items + 1] = {id, depth[1][1], depth[1][2], row.q, row.p, depth}
+          else ref[#ref + 1] = {id, row.p, row.q} end
+          covered[id] = true
+        end
+      end
+    end
+    if #items + #ref > 0 then return {at = at, items = items, ref = ref} end
   end
-  emit("ahScan", {at = at, market = sessionMarket, items = items, ref = ref})
-  db.lastAuctionScanAt = at
+
+  local function finish(v)
+    if v.reading then return end
+    local scan = v.ready
+    if v.close then
+      if not v.sent and not v.writing then
+        local ok, batch = pcall(fallback, v, scan and scan.at or db.lastAuctionScanAt or 0)
+        if ok and batch then scan = batch end
+      end
+      visit = nil
+    elseif type(DungeonsForeverProfDB) == "table" then
+      return -- a batch for this same list may finish later in the visit
+    end
+    v.ready = nil
+    publish(v, scan)
+  end
+
+  -- Slot 4 counts *all* buyout units, including levels discarded from the top five.
+  local function add(scan, id, count, price)
+    local row = scan.byID[id]
+    if not row then
+      row = {id, price, count, 0, price, {}}
+      scan.items[#scan.items + 1], scan.byID[id] = row, row
+    end
+    row[4] = row[4] + count
+    local depth = row[6]
+    for i = 1, 5 do
+      if not depth[i] or price < depth[i][1] then
+        table.insert(depth, i, {price, count})
+        depth[6] = nil
+        break
+      elseif price == depth[i][1] then
+        depth[i][2] = depth[i][2] + count
+        break
+      end
+    end
+    row[2], row[3], row[5] = depth[1][1], depth[1][2], depth[1][1]
+  end
+
+  local function readRow(scan, i)
+    -- GetReplicateItemInfo has 18 returns. The generic api() helper stops at 16.
+    local _, _, count, _, _, _, _, _, _, buyout, _, _, _, _, _, _, id, ready = C_AuctionHouse.GetReplicateItemInfo(i)
+    if secret(count) or secret(buyout) or secret(id) or secret(ready) then return end
+    if not count and not id and not buyout then return false end -- stale size after close
+    if buyout == 0 or count == 0 or (ready and not buyout) then return end
+    if not positive(id) then
+      local link = api(C_AuctionHouse.GetReplicateItemLink, i)
+      if secret(link) then return end
+      id = itemIDFromLink(link)
+    end
+    if ready == false or not positive(id) or not count then
+      if positive(id) then
+        local exists = api(C_Item and C_Item.DoesItemExistByID, id)
+        if not secret(exists) and exists == false then return end
+      end
+      scan.pending[#scan.pending + 1] = i -- let the scanning addon warm the item cache
+    elseif positive(count) and positive(buyout) then
+      add(scan, id, count, buyout / count)
+    end
+  end
+
+  function auctionScan.update()
+    if not openAuction then
+      -- A notification after close can replace a buffer even at the same size.
+      if visit then visit.reading = nil; finish(visit) end
+      return
+    end
+    if not db.sinks.clog or not (C_Log and C_Log.LogMessage and C_AuctionHouse) then return end
+    local n = api(C_AuctionHouse.GetNumReplicateItems)
+    local at = time()
+    if not positive(n) or n % 1 ~= 0 or at <= (db.lastAuctionScanAt or 0) then return end
+    local v = visit
+    if (v.ready and at <= v.ready.at) or (v.writing and at <= v.writing) then return end
+    local scan = {items = {}, ref = {}, byID = {}, pending = {}}
+    v.reading = scan -- a replacement list invalidates every queued slice of the old one
+    local indices, index, limit, retries = nil, 1, n, 0
+    local function slice()
+      local current = C_AuctionHouse.GetNumReplicateItems()
+      if secret(current) or current ~= n then return end
+      for i = index, math.min(index + 249, limit) do
+        if readRow(scan, indices and indices[i] or i - 1) == false then return end
+        index = i + 1
+      end
+      if index <= limit then return 0 end
+      local unresolved = #scan.pending
+      if unresolved > 0 and retries < 8 then
+        indices, index, limit, retries = scan.pending, 1, unresolved, retries + 1
+        scan.pending = {}
+        return 0.25
+      end
+      -- At least 95% of the original listings must resolve, including late cache hits.
+      if unresolved * 100 > n * 5 then return end
+      if #scan.items > 0 then
+        scan.unresolved = unresolved > 0 and unresolved or nil
+        scan.at, scan.byID, scan.pending = time(), nil, nil
+        v.ready = scan
+      end
+    end
+    local function step()
+      if v.reading ~= scan then return end
+      local ok, delay = pcall(slice)
+      if ok and delay then
+        C_Timer.After(delay, step)
+      else
+        v.reading = nil
+        pcall(finish, v)
+      end
+    end
+    C_Timer.After(0, step)
+  end
+
+  function auctionScan.open(v)
+    if visit then -- a new visit cannot safely resume an earlier visit's buffer
+      visit.reading = nil
+      finish(visit)
+    end
+    visit = {open = v.open, market = v.market}
+  end
+
+  function auctionScan.close(at)
+    visit.close = at
+    finish(visit)
+  end
 end
+
 local function auctionOpened()
   if openAuction then return end
   local ok, p = pcall(collectPos)
@@ -1664,6 +1861,7 @@ local function auctionOpened()
       if openAuction == v and waitingForOwned then pcall(C_AuctionHouse.QueryOwnedAuctions, {}) end
     end)
   end
+  auctionScan.open(v)
 end
 local function auctionClosed()
   local v = openAuction
@@ -1671,7 +1869,7 @@ local function auctionClosed()
   if sessionMarket and v and not v.close then
     v.close = time()
     emit("ah", v, true)
-    pcall(emitAuctionScan, v.open)
+    auctionScan.close(v.close)
   end
 end
 
@@ -2699,7 +2897,7 @@ frame:SetScript("OnEvent", function(_, event, arg1, ...)
       "MAJOR_FACTION_RENOWN_LEVEL_CHANGED",
       "MERCHANT_SHOW", "TIME_PLAYED_MSG", "BANKFRAME_CLOSED", "UI_INFO_MESSAGE",
       "ENCOUNTER_START", "ENCOUNTER_END", "BOSS_KILL", "PLAYER_LOGOUT",
-      "GOSSIP_SHOW", "QUEST_GREETING", "QUEST_DETAIL", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED",
+      "GOSSIP_SHOW", "QUEST_GREETING", "QUEST_DETAIL", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "REPLICATE_ITEM_LIST_UPDATE",
       "OWNED_AUCTIONS_UPDATED", "AUCTION_OWNED_LIST_UPDATE", "MAIL_SHOW", "MAIL_INBOX_UPDATE", "MAIL_CLOSED" }) do
       pcall(frame.RegisterEvent, frame, e)
     end
@@ -2817,6 +3015,8 @@ frame:SetScript("OnEvent", function(_, event, arg1, ...)
     emit("bosskill", { id = arg1, name = ..., at = time(), instance = select(1, GetInstanceInfo()) }, true)
   elseif event == "AUCTION_HOUSE_SHOW" then
     pcall(auctionOpened)
+  elseif event == "REPLICATE_ITEM_LIST_UPDATE" then
+    pcall(auctionScan.update)
   elseif event == "AUCTION_HOUSE_CLOSED" then
     pcall(auctionClosed)
     schedule("prices", 0.5)

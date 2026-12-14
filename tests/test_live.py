@@ -982,6 +982,56 @@ class LiveTest(unittest.TestCase):
         for key, price in [('ahScan', 9596), ('ahScanNeutral', 8100)]:
             self.assertEqual(sec[key]['data']['items'][0], [18334, price, 2, 55, 231111, [[price, 2], [price + 300, 53]]])
 
+    def test_passive_full_scans_reach_market_history(self):
+        lines = addon_lines('replicate')
+        st = self.state_from(as_general_log(lines), chunks=17, now=lambda: 1796401200)
+        market = st.market_snapshot()
+        history = market['priceHistory']['id-Hunterx']['faction']
+        self.assertEqual(history[101][0][1:], [10, 10, 14])
+        self.assertEqual(history[102][0][1:], [7.5, 7.5, 2])
+        self.assertEqual({item for item in history if item < 3000}, {101, 102, 108, 109, 201})
+        self.assertEqual(market['scans']['id-Hunterx']['ahScanNeutral']['data']['items'],
+                         [[203, 100, 5, 5, 100, [[100, 5]]]])
+
+        lines = addon_lines('replicate-size')
+        st = self.state_from(as_general_log(lines), chunks=31, now=lambda: 1796400020)
+        scans = st.market_snapshot()['scans']['id-Hunterx']
+        self.assertEqual(set(scans), {'ahScanNeutral'})
+        scan = scans['ahScanNeutral']['data']
+        self.assertEqual(scan['at'], 1796400012)
+        self.assertEqual(len(scan['items']), 20000)
+        for i, row in enumerate(scan['items'], 1):
+            price = 100000000 + i
+            self.assertEqual(row, [100000 + i, price, 3, 3, price, [[price, 3]]])
+
+    def test_unresolved_auction_rows_stay_local(self):
+        lines = addon_lines('replicate-coverage')
+        st = self.state_from(as_general_log(lines), chunks=7, now=lambda: 1796400030)
+        market = st.market_snapshot()
+        scan = market['scans']['id-Hunterx']['ahScan']['data']
+        expected = {'at': 1796400010, 'market': 'faction', 'ref': [],
+                    'items': [[701, 100, 190, 190, 100, [[100, 190]]]]}
+        self.assertEqual(scan, {**expected, 'unresolved': 5})
+        self.assertEqual(market['priceHistory']['id-Hunterx']['faction'][701][0][1:], [100, 100, 190])
+        wire = json.dumps(market)  # send_market projects the decoded JSON, with string item keys.
+        self.assertEqual(live.project_market(json.loads(wire))['scans']['id-Hunterx']['ahScan']['data'], expected)
+
+        # Give the Worker the original record too, before the companion drops unknown fields.
+        node = shutil.which('node')
+        if not node:
+            self.skipTest('node is not installed')
+        script = """
+            import {readFileSync} from 'node:fs'
+            import {projectMarket} from './server/live-schema.mjs'
+            import {fullScan} from './server/live-tools.mjs'
+            const {scans} = projectMarket(JSON.parse(readFileSync(0, 'utf8')))
+            const sections = scans['id-Hunterx']
+            process.stdout.write(JSON.stringify(fullScan({sections}, {}, {}, 'faction')))
+        """
+        out = subprocess.run([node, '--input-type=module', '-e', script], input=wire, cwd=ROOT,
+                             check=True, capture_output=True, text=True).stdout
+        self.assertEqual(json.loads(out), expected)
+
     def test_history_persists_and_expires(self):
         lines = as_general_log(addon_lines('ah'))
         path = self.dir / 'ah-history.json.gz'

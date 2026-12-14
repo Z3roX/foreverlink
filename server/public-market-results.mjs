@@ -131,7 +131,7 @@ export async function withPublicMarket(result, name, args, input, armory, load, 
   const scans = Object.fromEntries(['faction', 'neutral'].map(house => [house, fullScan(live, input.snapshot, char, house)]))
   // Rank every eligible item before selecting the small public display block.
   const query = sellQuery(result)
-  const quotes = await load({keys, items: query?.ids ?? items, days, owner: input.owner,
+  const quotes = await load({keys, items: query?.ids ?? items, days, owner: input.owner, market: char?.auctionMarket,
     ...(query ? {sell: true} : {}),
     scans: Object.fromEntries(Object.entries(scans).map(([house, scan]) => [house, auctionScanSample(scan, now)]))})
   const sell = query && quotes.length ? query.rank(quotes, now) : null

@@ -145,7 +145,10 @@ export function buildToolResult(out, evidence, offset = 0, card = null, replacer
   // Preserve transaction fields on short pages as well as on full pages.
   const saleRows = [...(out.crossHouse ?? []), ...(out.buyAndVendor?.items ?? []), ...(out.buyAtNeutralAndVendor?.items ?? []),
     ...(out.listings ?? [])].filter(row => row?.deposit || row?.sellHouse === 'vendor')
-  const completeRows = new Set([...saleRows, ...saleRows.map(row => row.deposit).filter(Boolean),
+  const optional = out.sources?.optionalAddons ?? out.optionalAddons
+  const addonRows = new Set([optional, out.addonHint, ...(out.additionalAddonHints ?? [])])
+  const completeRows = new Set([...addonRows, ...Object.values(optional ?? {}),
+    ...saleRows, ...saleRows.map(row => row.deposit).filter(Boolean),
     ...Object.values(out.deposits ?? {}), ...(out.factions ?? []).flatMap(row => row.vendors ?? [])])
   const achievementList = out.achievements?.open ?? out.achievements?.achievement?.criteria ?? out.exploration?.achievement?.criteria
   // Page candidates independently of the equipped items and enchant summary.
@@ -193,7 +196,7 @@ export function buildToolResult(out, evidence, offset = 0, card = null, replacer
         return v.slice(start, start + cap)
       }
       if (gearPage?.has(v)) return gearPage.get(v).map(x => visit(x, inherited, cap, depth + 1))
-      if (inventory.has(v)) return v.map(x => visit(x, inherited, cap, depth + 1))
+      if (inventory.has(v) || v === out.additionalAddonHints) return v.map(x => visit(x, inherited, cap, depth + 1))
       const pageable = !craft && offset !== null && !gearLists.length && depth === 1
       const start = pageable ? offset : 0
       if (start || v.length - start > cap) truncated = true
@@ -205,7 +208,11 @@ export function buildToolResult(out, evidence, offset = 0, card = null, replacer
     const datedSource = observed?.length ? chronology(observed.map(r => r.as_of))[0] : null
     const declaredTime = Object.hasOwn(v, 'as_of') || Object.hasOwn(v, 'asOf') || Object.hasOwn(v, 'eventTime') || Object.hasOwn(v, 'savedAt')
     const at = timeOf(v) ?? (declaredTime ? null : localSource ? datedSource ?? null : inherited.as_of)
-    const src = localSource ?? (gearGroups.has(v) ? 'ForeverLink/gear comparison' : inherited.src)
+    // Keep the complete source list at the root of diagnostics. Repeating it on every
+    // nested group would crowd the optional reader summary out of the sources budget.
+    const inheritedSource = depth === 1 && out.sources?.optionalAddons ? 'ForeverLink' : inherited.src
+    const src = addonRows.has(v) ? 'ForeverLink/optional addons'
+      : localSource ?? (gearGroups.has(v) ? 'ForeverLink/gear comparison' : inheritedSource)
     const stamp = {src, as_of: at}
     const keys = Object.keys(v)
     let selected = keys

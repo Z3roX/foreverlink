@@ -176,13 +176,15 @@ export class CloudAccount extends DurableObject {
     return row ? [{...row, selection: next.selection}] : []
   }
 
-  async #readPublicMarket({keys, items, days, owner, scans, sell}) {
+  async #readPublicMarket({keys, items, days, owner, market: realm, scans, sell}) {
     if (!publicAuctionsEnabled(this.env)) return []
     const market = auctionCoordinator(this.env)
     const selected = await Promise.all(keys.map(async fallback => {
       const {house} = auctionSlot(fallback)
-      const key = 'public-auction-selection:' + owner + ':' + fallback
-      let stored = owner ? this.#kv.get(key) : null
+      // Characters on one realm and faction share an auction house, so a detection made from any of their scans applies to all.
+      const shared = typeof realm === 'string' && /^[\w-]{1,80}$/.test(realm) ? realm : null
+      const key = 'public-auction-selection:' + (shared ?? owner) + ':' + fallback
+      let stored = owner ? this.#kv.get(key) ?? (shared ? this.#kv.get('public-auction-selection:' + owner + ':' + fallback) : null) : null
       const scan = scans[house]
       if (owner && scan && !(stored?.evaluatedAt >= scan.at)) {
         // Keep the player's prices on their account. The shared reader only receives item IDs.

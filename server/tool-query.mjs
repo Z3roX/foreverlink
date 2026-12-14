@@ -1,3 +1,4 @@
+import {addAddonHints} from './addon-hints.mjs'
 import {factionName, placeName} from './name-catalog.mjs'
 import {classicOrigin, guardForever} from './forever-content.mjs'
 import {bindSellPage} from './sell-recommendations.mjs'
@@ -267,6 +268,7 @@ export function executeTool(name, args, input, now = Date.now() / 1000) {
   else delete input.referenceAsOf
   if (!compact && (applyArmory(name, out, input.armory, args) || (name === 'armory' && input.armory?.status === 'known'))) input.armoryUsed = true
   const result = guardForever(out) ?? {status: 'not_in_forever', forever_verified: false}
+  addAddonHints(result, name, args, input, id)
   if (result.sellRecommendations) bindSellPage(out.sellRecommendations, result.sellRecommendations)
   return {...result, ...(!capturedProgress && (!compact || compact === 'cost') && classicViews.has(name) && !result.origin && result.status !== 'not_in_forever' ? classicOrigin : {}),
     ...(news ? {recent_changes: news.changes} : {})}

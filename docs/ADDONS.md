@@ -4,6 +4,10 @@ Install optional addons separately. ForeverLink reads installed addon files and 
 
 Install third-party addons from their CurseForge pages and select a file compatible with WoW Forever. The companion reads the listed files from your installation at runtime. This repository and its releases never redistribute third-party addon files, databases or your generated state. A self-hosted Worker receives parsed subsets for the selected tools. Live data from the ForeverLink addon is available without the recommended or optional addons.
 
+In `character` → `sources`, `sources.optionalAddons` groups readers by `detected` and `missing` and lists what each supplies. The same summary is on `character` → `status`. Missing means no evidence in the selected snapshot or indexes. A disabled addon or one that has never saved can look missing. Without a snapshot, unconfirmed readers are `unknown`. There is no scan of your installed addon list.
+
+When a missing source affects a result, relay `addonHint` and any `additionalAddonHints`. An `install` hint links to the addon. A `capture` hint gives the next step for an existing source. Auctionator supplies minimum prices. Multi-unit depth comes from a full scan: run Auctionator's full scan, then close the auction house window (ForeverLink 0.4.32 and later; a DungeonsForeverProf scan also works). For an alt, log in on that character and select it in the helper. Only the selected character's records are shared.
+
 ## Required
 
 | Addon | Data and tools | Install |
@@ -24,8 +28,8 @@ Install third-party addons from their CurseForge pages and select a file compati
 
 | Addon | Data and tools | Install |
 | --- | --- | --- |
-| EnglishLinks | English item, quest, spell and skill names by ID, including many Forever legacy spells. | Optional installed addon |
-| Leatrix Maps | Exact zhCN-to-English place aliases when a saved location has no usable ID. | Optional installed addon |
+| EnglishLinks | English item, quest, spell and skill names by ID, including many Forever legacy spells. | [English Links](https://www.curseforge.com/wow/addons/english-links) |
+| Leatrix Maps | Exact zhCN-to-English place aliases when a saved location has no usable ID. | [Leatrix Maps](https://www.curseforge.com/wow/addons/leatrix-maps) |
 | AtlasLootClassic_Factions | English faction names for entries that include a faction ID and a literal display name. | Included with AtlasLootClassic Continued |
 | Attune | Saved attunement progress, next steps, key items and reputation for `journal` and `readiness → raid`. LuaJIT adds generated dungeon-set and class chains. | [Attune](https://www.curseforge.com/wow/addons/attune) |
 | Nova Instance Tracker | Attributable saved instance visits and durations for `activity` and `economy → income`. | [Nova Instance Tracker](https://www.curseforge.com/wow/addons/nova-instance-tracker) |

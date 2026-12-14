@@ -220,6 +220,7 @@ const addonUpdates = [
   ['0.4.29', 'Legacy challenges'],
   ['0.4.30', 'in-instance location, refreshed PvP rank, and live bag item names'],
   ['0.4.31', 'unfinished achievement criteria'],
+  ['0.4.32', 'full auction scans captured directly from Auctionator'],
 ]
 
 // Sections only a newer addon writes. The saved hello record can predate the running addon (the helper
@@ -1303,6 +1304,8 @@ function compactCraftCost({x, r, recipe, qty, makes, onlyAt, mats, incomplete, b
   const observed = bags || bank || mail ? capacity(id => stock(id).total) : null
   const fullCost = incomplete ? null : all.total
   const missingCost = incomplete ? null : missing.total
+  const missingDepth = !incomplete && fullCost === null && mats.some(([item, n], index) =>
+    !orders[index] && n * qty > 1 && book[item]?.kind === 'lowest' && !book[item].depth?.length)
   if (incomplete) flags.add('unreadable_reagent_quantity')
   if (missingCost === null || fullCost === null || shopping.shoppingList.totalCopper === null) flags.add('cost_unknown')
   if (shopping.shoppingList.comparisonLimitReached) flags.add('craft_comparison_limit')
@@ -1313,6 +1316,7 @@ function compactCraftCost({x, r, recipe, qty, makes, onlyAt, mats, incomplete, b
     src: r.source, as_of: iso(r.eventTime), product: {item: x.item, total: makes == null ? null : makes * qty},
     reagentsComplete: !incomplete, canCraftFromBags: bagsOnly, canCraftFromObservedStock: observed,
     reagentCostCopper: fullCost, missingReagentCostCopper: missingCost,
+    ...(missingDepth ? {missingDepth: true} : {}),
     stock: {bags: inventoryStamp(bags), bank: inventoryStamp(bank), mail: inventoryStamp(mail)},
     priceSources: [...priceSources.values()], warnings: [...flags], note,
     ...shopping,

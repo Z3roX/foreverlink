@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: ForeverLink
 ## Notes: Writes your own character's quest, profession, bag, dungeon and scanned-price state to the client logs for a local companion app.
-## Version: 0.4.31
+## Version: 0.4.32
 ## SavedVariables: ForeverLinkDB
 ## SavedVariablesPerCharacter: ForeverLinkCharDB
 ## OptionalDeps: Auctionator

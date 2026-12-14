@@ -854,6 +854,204 @@ local function drain() while #timers > 0 do local t = table.remove(timers, 1); t
 fire("ADDON_LOADED", "ForeverLink")
 fire("PLAYER_ENTERING_WORLD")
 drain()
+if scenario == "replicate" or scenario == "replicate-size" or scenario == "replicate-coverage" then
+  local event = "REPLICATE_ITEM_LIST_UPDATE"
+  local rows, reads, requests, count, largest, callbacks = {}, 0, 0, 0, 0, 0
+  local secret = 987654321
+  function issecretvalue(v) return v == secret end
+  local function forbidden() requests = requests + 1 end
+  C_AuctionHouse = {
+    ReplicateItems = forbidden, SendSearchQuery = forbidden, SendBrowseQuery = forbidden,
+    QueryOwnedAuctions = function() queries = queries + 1 end,
+    GetNumOwnedAuctions = function() return 0 end, GetOwnedAuctionInfo = forbidden,
+    GetNumReplicateItems = function() return count end,
+    GetReplicateItemInfo = function(i)
+      reads = reads + 1
+      local row = rows[i + 1]
+      if not row then return end
+      if row.fail then error("buffer closed") end
+      row.reads = (row.reads or 0) + 1
+      local ready = row.hidden and secret or row.reads > (row.wait or 0)
+      -- Forever returns count, total buyout, itemID and hasAllInfo at 3, 10, 17 and 18.
+      return "Fixture", nil, row[2], nil, nil, nil, nil, nil, nil, row[3], nil, "PrivateBidder",
+        nil, "PrivateSeller", "PrivateSeller-Full", nil, row[1], ready
+    end,
+    GetReplicateItemLink = function(i) return rows[i + 1].link end,
+  }
+  local function step()
+    local before = reads
+    callbacks = callbacks + 1
+    assert(callbacks < 2000, "unbounded replicate retries")
+    table.remove(timers, 1)()
+    largest = math.max(largest, reads - before)
+    assert(largest <= 500, "too many replicate rows in one callback")
+  end
+  local function finish()
+    while #timers > 0 do step() end
+    assert(requests == 0, "ForeverLink initiated a market scan, search or browse query")
+  end
+  local function records()
+    local out, chunks, bytes, maxBytes = {}, {}, 0, 0
+    for _, line in ipairs(lines) do
+      local seq, part, total, chunk = line:match("^FLK1 %S+ (%d+) ahScan (%d+)/(%d+) %d+ (.*)$")
+      if seq then
+        assert(#chunk <= 1600 and tonumber(total) <= 4096, "companion part limit exceeded")
+        assert(not chunk:find("Private", 1, true) and not chunk:find("owner", 1, true))
+        chunks[seq] = chunks[seq] or {}
+        assert(#chunks[seq] + 1 == tonumber(part))
+        table.insert(chunks[seq], chunk)
+        bytes, maxBytes = bytes + #chunk, math.max(maxBytes, #chunk)
+        if part == total then
+          out[#out + 1] = table.concat(chunks[seq])
+          chunks[seq] = nil
+        end
+      end
+    end
+    assert(next(chunks) == nil, "incomplete wire record")
+    assert(not ForeverLinkDB.last.ahScan, "scan persisted in SavedVariables")
+    return out, bytes, maxBytes
+  end
+  local function open(neutral)
+    now = now + 10
+    GetRealZoneText = function() return neutral and "Tanaris" or "Elwynn Forest" end
+    C_Map.GetBestMapForUnit = function() return neutral and 1446 or 1429 end
+    local before = queries
+    fire("AUCTION_HOUSE_SHOW")
+    assert(queries == before, "owned query should wait for the UI")
+    finish()
+    assert(queries == before + 1, "missing fallback query for the player's own auctions")
+  end
+  local function close()
+    fire("AUCTION_HOUSE_CLOSED")
+    finish()
+  end
+  local function update()
+    count = #rows
+    fire(event)
+  end
+  assert(createdFrames[1].events[event], "replicate event not registered")
+  if scenario == "replicate-coverage" then
+    for _, resolved in ipairs({95, 94}) do
+      open(false)
+      rows = {}
+      -- One listing resolves on the last retry. Each missing listing counts
+      -- separately even though all 100 share the same item ID.
+      for i = 1, resolved do rows[i] = {701, 2, 200} end
+      rows[resolved].wait = 8
+      for i = resolved + 1, 100 do rows[i] = {701, 2, 2, wait = 100} end
+      update(); close()
+      assert(rows[1].reads == 1 and rows[resolved].reads == 9 and rows[100].reads == 9)
+      local scans = records()
+      assert(#scans == 1, "expected only the 95% capture, got " .. #scans .. " at " .. resolved .. "%")
+      assert(scans[1]:find('"unresolved":5', 1, true) and scans[1]:find('[701,100,190,190,100,[[100,190]]]', 1, true))
+      assert(ForeverLinkDB.lastAuctionScanAt == 1796400010, "rejected scan advanced the timestamp")
+    end
+  elseif scenario == "replicate-size" then
+    for i = 1, 20000 do rows[i] = {100000 + i, 3, 300000000 + 3 * i} end
+    open(true)
+    update()
+    assert(reads == 0, "event handler read the list synchronously")
+    step()
+    assert(reads > 0 and reads < count and #records() == 0)
+    now = now + 2
+    close() -- the client still exposes the same list
+    local scans, bytes, maxBytes = records()
+    assert(reads == count and #scans == 1 and scans[1]:find('"at":' .. now, 1, true))
+    assert(scans[1]:find('"market":"neutral"', 1, true))
+    local _, items = scans[1]:gsub("%[%d+,1000%d+,3,3,1000%d+,%[%[", "")
+    assert(items == count, "truncated large scan")
+    local parts = 0
+    for _, line in ipairs(lines) do if line:find(" ahScan ", 1, true) then parts = parts + 1 end end
+    io.stderr:write(string.format("%d rows, %d bytes, %d parts, max %d bytes/part, max %d reads/callback\n",
+      count, bytes, parts, maxBytes, largest))
+  else
+    rows = {{101, 1, 90}, {101, 2, 40}, {101, 4, 80}, {101, 3, 30, wait = 1},
+      {101, 1, 30}, {101, 1, 40}, {101, 1, 50}, {101, 1, 60}, {102, 2, 15},
+      {103, 1, 0}, {104, 2}, {105, 0, 5}, {secret, 2, 2}, {106, secret, 2}, {107, 1, secret},
+      {nil, 2, 200, link = "|Hitem:108:0|h[Fixture]|h"}, {110, 2, 100, hidden = true},
+      {111, 2, 0, wait = 100}}
+    update(); finish()
+    assert(reads == 0, "read outside a visit")
+    open(false)
+    assert(reads == 0, "replayed a stale buffer on open")
+    count = secret; fire(event); finish()
+    count = 0; fire(event); finish()
+    assert(reads == 0)
+    update(); fire(event)
+    step()
+    assert(#records() == 0, "published before pending item data was ready")
+    now = now + 1
+    finish()
+    local scans = records()
+    assert(#scans == 1 and rows[4].reads == 2, "missing or repeated scan")
+    assert(scans[1] == '{"at":' .. now .. ',"items":[[101,10,3,14,10,[[10,3],[20,6],[30,1],[40,1],[50,1]]],' ..
+      '[102,7.5000,2,2,7.5000,[[7.5000,2]]],[108,100,2,2,100,[[100,2]]]],"market":"faction","ref":[]}', scans[1])
+    now = now + 1
+    rows[1], rows[9] = rows[9], rows[1] -- item data can become ready in a different order
+    fire(event); finish()
+    assert(#records() == 1, "delayed duplicate update")
+    now = now + 901
+    rows = {{109, 2, 300}}
+    update(); finish(); close()
+    assert(#records() == 2, "another full scan in one visit was lost or duplicated")
+    -- Losing the buffer, even with a stale count, must never publish the prefix.
+    for _, lost in ipairs({"empty", "nil", "error", "pending", "replaced", "reopened"}) do
+      open(true)
+      rows = {}
+      for i = 1, 650 do rows[i] = {110, 1, 100} end
+      update(); step()
+      fire("AUCTION_HOUSE_CLOSED")
+      if lost == "empty" then count = 0
+      elseif lost == "nil" then rows = {}
+      elseif lost == "error" then rows[650].fail = true
+      elseif lost == "replaced" then rows[650] = {111, 2, 200}; fire(event)
+      elseif lost == "reopened" then fire("AUCTION_HOUSE_SHOW"); fire("AUCTION_HOUSE_CLOSED")
+      else
+        for i = 618, 650 do rows[i].wait = 100 end -- 33/650 exceeds 5%
+      end
+      finish()
+      assert(#records() == 2, "partial scan after " .. lost)
+    end
+    local function batch(at)
+      DungeonsForeverProfDB = {prof = {auctionFullScans = {
+        done = {c = true, completedAt = at, items = {[201] = {p = 125, q = 4, d = {{120, 4}}}},
+          ref = {[202] = {p = secret, q = 2}}},
+        pending = {c = false, completedAt = at + 1}, hidden = {c = true, completedAt = secret},
+      }}}
+    end
+    open(true); batch(now); close()
+    scans = records()
+    assert(#scans == 3 and scans[3]:find('[201,120,4,4,125,[[120,4]]]', 1, true) and not scans[3]:find('202,'))
+    open(true); batch(now)
+    now = now + 1
+    rows = {{203, 5, 500}}
+    update(); finish(); close()
+    scans = records()
+    assert(#scans == 4 and scans[4]:find('[203,100,5,5,100,', 1, true), "older batch beat replicate")
+    open(false); update(); finish()
+    now = now + 2
+    batch(now); close()
+    scans = records()
+    assert(#scans == 5 and scans[5]:find('[201,120,', 1, true), "newer completed batch lost or emitted twice")
+    open(false); batch(now); update(); count = 0; close()
+    scans = records()
+    assert(#scans == 6 and scans[6]:find('[201,120,', 1, true), "lost fallback after failed read")
+    -- Replay the event while JSON is being prepared, then close before the writes finish.
+    DungeonsForeverProfDB = nil
+    open(false)
+    rows = {}
+    for i = 1, 1000 do rows[i] = {3000 + i, 1, i} end
+    local before = reads
+    update()
+    while reads - before < count do step() end
+    step()
+    now = now + 1
+    update(); close()
+    assert(#records() == 7, "duplicate scan during encoding")
+  end
+  io.write(table.concat(lines, "\n"), "\n")
+  return
+end
 if scenario == "achievement-size" then
   local body = assert(ForeverLinkDB.last.achievements).body
   assert(#body <= 30 * 1024 and highestCriterion == 100)
@@ -1277,6 +1475,9 @@ if scenario == "sales-query" then
   assert(queries == 1, "One fallback query when the UI supplies no owned update")
   fire("OWNED_AUCTIONS_UPDATED"); drain()
   fire("AUCTION_HOUSE_CLOSED")
+  fire("AUCTION_HOUSE_SHOW")
+  fire("AUCTION_HOUSE_CLOSED"); drain()
+  assert(queries == 1, "cancel the delayed owned query on close")
 end
 if containers then
   local function records(kind)
