@@ -64,13 +64,14 @@ function copySelection(value) {
   selection.removeAllRanges()
   selection.addRange(range)
   try {
-    return document.execCommand('copy')
+    if (!document.execCommand('copy')) return false
   } catch {
     return false
-  } finally {
-    selection.removeAllRanges()
-    previous.forEach(range => selection.addRange(range))
   }
+  // Restore the previous selection only on success. Otherwise leave the value ready for manual copy.
+  selection.removeAllRanges()
+  previous.forEach(range => selection.addRange(range))
+  return true
 }
 
 for (const button of document.querySelectorAll('.copy-button')) {
@@ -79,12 +80,13 @@ for (const button of document.querySelectorAll('.copy-button')) {
   const idle = label.textContent
   let reset
   button.addEventListener('click', async () => {
+    let copied = true
     try {
       await navigator.clipboard.writeText(value.textContent)
     } catch {
-      if (!copySelection(value)) return
+      copied = copySelection(value)
     }
-    label.textContent = button.dataset.copied
+    label.textContent = copied ? button.dataset.copied : document.documentElement.lang.startsWith('zh') ? '已选中' : 'Selected'
     clearTimeout(reset)
     reset = setTimeout(() => { label.textContent = idle }, 1500)
   })

@@ -79,7 +79,7 @@ def note_pause(path, error):
         delay = jitter_deadline(deadline)
         store_pause(path, delay)
         return delay
-    if path is not None and 500 <= error.code < 600:
+    if path is not None and (error.code == 429 or 500 <= error.code < 600):
         return store_pause(path)
     return 0
 

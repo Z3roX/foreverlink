@@ -161,6 +161,30 @@ export class LiveState extends DurableObject {
       ctx.storage.sql.exec(`CREATE INDEX IF NOT EXISTS ${index} ON ${table} (at)`)
     }
     this.#migrateHistory()
+    // Older objects may already have group rows but no expiry alarm.
+    const next = this.pruneRaids()
+    if (Number.isFinite(next)) ctx.blockConcurrencyWhile(() => this.#scheduleRaids(next))
+  }
+
+  pruneRaids() {
+    const {sql} = this.ctx.storage
+    const window = FARM_DAYS * secondsPerDay
+    sql.exec('DELETE FROM raid_event WHERE at < ?', Date.now() / 1000 - window)
+    const first = sql.exec('SELECT min(at) AS at FROM raid_event').one().at
+    // Reads include the exact cutoff. Wake at the first millisecond after it.
+    return first == null ? Infinity : Math.floor((first + window) * 1000) + 1
+  }
+
+  async #scheduleRaids(next) {
+    if (!Number.isFinite(next)) return
+    // Hosted objects share this alarm with account expiry and pending approvals.
+    const current = await this.ctx.storage.getAlarm()
+    if (current === null || next < current) await this.ctx.storage.setAlarm(next)
+  }
+
+  async alarm() {
+    // Self-hosted LiveState owns its alarm. CloudAccount combines all its deadlines.
+    await this.#scheduleRaids(this.pruneRaids())
   }
   #migrateHistory() {
     const {sql} = this.ctx.storage
@@ -358,7 +382,8 @@ export class LiveState extends DurableObject {
     const ids = market ? [...Object.keys(doc.scans), ...Object.keys(doc.priceHistory)] : Object.keys(doc.characters)
     if (owner && ids.some(id => id !== owner)) return false
     const { sql } = this.ctx.storage
-    return this.ctx.storage.transactionSync(() => {
+    const hasGroups = doc.combat?.encounters?.some(row => row?.raid)
+    const saved = this.ctx.storage.transactionSync(() => {
       if (market) {
         return this.putMarket(doc)
       }
@@ -423,6 +448,10 @@ export class LiveState extends DurableObject {
       this.liveCache.set(false, doc)
       return result
     })
+    if (hasGroups && saved !== false) {
+      await this.ctx.blockConcurrencyWhile(() => this.#scheduleRaids(this.pruneRaids()))
+    }
+    return saved
   }
 
   #appendHistory({table, limit, bytes, pack}, id, events) {

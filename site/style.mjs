@@ -471,5 +471,7 @@ footer p { color: var(--mute); font-size: .8125rem; }
   .top .brand img { display: none; }
   .top .wrap { gap: 4px; }
   .top nav a.pill { margin-left: 2px; padding-inline: 10px; }
+  .addon-sites { grid-template-columns: minmax(0, 1fr); }
+  .addon-sites a { flex-direction: row; justify-content: flex-start; gap: 12px; min-height: 52px; padding: 8px 12px; }
 }
 `

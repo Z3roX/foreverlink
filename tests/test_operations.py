@@ -1,6 +1,7 @@
 """Regression checks for hosted sync operations."""
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 from urllib.error import HTTPError
 
@@ -8,6 +9,39 @@ from sync import note_pause, paused_for
 
 
 class OperationsTests(unittest.TestCase):
+    def test_group_expiry_covers_cached_retries_and_reopened_outbox(self):
+        from history_outbox import HistoryOutbox
+
+        start = 1796400000
+        state = {'currentCharacter': 'fixture'}
+        def row(key, offset):
+            return {'key': key, 'eventTime': start + offset, 'raid': {'players': [{'name': key}]}}
+
+        with tempfile.TemporaryDirectory() as directory, patch('time.time', return_value=start) as clock:
+            path = Path(directory) / 'history.sqlite3'
+            queue = HistoryOutbox(path, 'fixture')
+            try:
+                queue.capture({}, {'first': row('first', 0)})
+                _, cursor = queue.attach(state)
+                queue.capture({}, {'second': row('second', 10)})
+                clock.return_value += 14 * 86400
+                self.assertIn('raid', queue.attach(state)[0]['combat']['encounters'][0])
+                clock.return_value += 1
+                batch = queue.attach(state)[0]['combat']['encounters']
+                self.assertNotIn('raid', batch[0])
+                self.assertNotIn('"raid":', queue.db.execute('SELECT body FROM events WHERE seq = ?', (cursor,)).fetchone()[0])
+                queue.acknowledge(cursor)
+                self.assertEqual(queue.attach(state)[0]['combat']['encounters'][0]['raid']['players'][0]['name'], 'second')
+            finally:
+                queue.close()
+            clock.return_value += 10
+            reopened = HistoryOutbox(path, 'fixture')
+            self.addCleanup(reopened.close)
+            self.assertNotIn('"raid":', reopened.db.execute('SELECT body FROM events').fetchone()[0])
+            self.assertEqual(reopened.attach(state)[0]['combat']['encounters'], [{'key': 'second', 'eventTime': start + 10}])
+            reopened.capture({}, {'expired': row('expired', -60)})
+            self.assertFalse(any('"raid":' in body for body, in reopened.db.execute('SELECT body FROM events')))
+
     def test_wowinterface_upload_requires_the_published_complete_release(self):
         project = Path(__file__).resolve().parents[1]
         helper = (project / '.github/workflows/helper.yml').read_text()
@@ -37,7 +71,7 @@ class OperationsTests(unittest.TestCase):
         from history_outbox import HistoryOutbox
 
         state = {'currentCharacter': 'fixture'}
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory() as directory, patch('time.time', return_value=1):
             queue = HistoryOutbox(Path(directory) / 'outbox.sqlite3', 'fixture')
             self.addCleanup(queue.close)
             queue.capture({}, {'1:9:100': {'key': '1:9:100', 'eventTime': 1}})

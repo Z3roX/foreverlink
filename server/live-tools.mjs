@@ -1190,6 +1190,7 @@ function matchingGear(gear, saved) {
 }
 
 export const inventoryStamp = capture => ({src: capture?.meta.src ?? null, as_of: capture?.meta.as_of ?? null,
+  ...(capture?.meta.unresolvedAttachments ? {unresolvedAttachments: capture.meta.unresolvedAttachments} : {}),
   ...capture?.freshness})
 
 // Mailbox stock from the last inbox read. daysLeft counts down from that read; COD letters are kept apart
@@ -1219,9 +1220,13 @@ export function mailboxCapture(liveChar, now) {
       items.set(id, it)
     }
   }
-  const {shown, total} = sec.data
+  const {shown, total, unresolved} = sec.data
   const notRead = Number.isSafeInteger(total) && Number.isSafeInteger(shown) && total > shown ? total - shown : 0
   const meta = {...sectionMeta(sec, now), src: (sec.source || 'ForeverLink') + '/mail', as_of: iso(sec.eventTime)}
+  if (Number.isSafeInteger(unresolved) && unresolved > 0) {
+    meta.unresolvedAttachments = unresolved
+    uncertain = true
+  }
   return {counts, items, money, notRead, uncertain: uncertain || notRead > 0, meta}
 }
 

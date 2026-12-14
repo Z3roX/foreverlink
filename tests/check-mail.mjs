@@ -73,6 +73,32 @@ test('craft totals add paid-for mailbox items as a separate mail count', () => {
   assert.ok(result.evidence.some(e => e.src === 'general.log/mail'))
 })
 
+test('unresolved attachments make stock partial even when every letter is visible', () => {
+  const {snapshot, live} = fixture()
+  const mail = live.characters[id].sections.mail.data
+  mail.total = mail.shown
+  const inventory = () => read('economy', {view: 'inventory', item: '2589'}, snapshot, live)
+  assert.equal(inventory().status, 'known')
+  mail.unresolved = 1
+  const counts = inventory()
+  assert.equal(counts.status, 'partial')
+  assert.equal(counts.observedTotal, 38)
+  assert.equal(counts.mail.codExcluded, 7)
+  assert.equal(counts.mail.unresolvedAttachments, 1)
+  const detail = read('character', {view: 'detail', section: 'mail'}, snapshot, live).mail
+  assert.equal(detail.unresolvedAttachments, 1)
+  assert.match(detail.note, /mailbox again/)
+  const plan = read('economy', {view: 'craft', recipe: 'bandage'}, snapshot, live)
+  assert.equal(plan.plans[0].shoppingList.stockIncomplete, true)
+  assert.equal(plan.mail.unresolvedAttachments, 1)
+  const cost = read('economy', {view: 'craft', focus: 'cost', item: '1251'}, snapshot, live)
+  assert.ok(cost.warnings.includes('stock_incomplete'))
+  assert.equal(cost.stock.mail.unresolvedAttachments, 1)
+  mail.unresolved = 0
+  assert.equal(inventory().status, 'known')
+  assert.equal(inventory().mail.unresolvedAttachments, undefined)
+})
+
 test('other players never reach output: no sender or subject is kept or shown', () => {
   const {snapshot, live} = fixture()
   // Even if an older or tampered record carried them, the views read only items, money, COD, days and kind.

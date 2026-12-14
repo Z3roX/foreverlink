@@ -363,8 +363,10 @@ export class CloudAccount extends DurableObject {
         return
       }
       const expires = Math.min(deadline(account), this.#pruneConnect(Date.now()))
-      if (expires > Date.now()) await this.ctx.storage.setAlarm(expires)
-      else await this.#erase()
+      if (!(expires > Date.now())) return this.#erase()
+      const raid = account.armory || !account.lastUpload ? Infinity : this.#live().pruneRaids()
+      this.#recentReads.clear()
+      await this.ctx.storage.setAlarm(Math.min(expires, raid))
     })
   }
 

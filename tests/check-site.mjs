@@ -370,6 +370,46 @@ async function checkSetupInChrome() {
       })
       return page
     }
+    const denied = await sitePage({viewport: {width: 320, height: 760}, reducedMotion: 'reduce'})
+    await denied.addInitScript(() => {
+      Object.defineProperty(navigator, 'clipboard', {value: {
+        writeText: async () => { throw new Error('clipboard denied') },
+      }})
+      document.execCommand = () => false
+    })
+    for (const [path, selected, copied] of [['/guide', 'Selected', 'Copied'], ['/zh/guide', '已选中', '已复制']]) {
+      await denied.goto(origin + path + '?os=mac')
+      const button = denied.locator('.p-mac .copy-button')
+      await button.focus()
+      await denied.keyboard.press('Enter')
+      assert.equal(await denied.evaluate(() => window.getSelection().toString()), mac, path)
+      assert.equal(await button.innerText(), selected)
+      assert.equal(await button.evaluate(el => document.activeElement === el), true)
+      await denied.evaluate(() => { document.execCommand = command => command === 'copy' })
+      await button.click()
+      assert.equal(await button.innerText(), copied)
+    }
+    await denied.context().close()
+    const directories = await sitePage({viewport: {width: 320, height: 760}, reducedMotion: 'reduce'})
+    for (const path of ['/guide', '/zh/guide']) {
+      await directories.goto(origin + path)
+      for (const width of [320, 360, 375, 1440]) {
+        await directories.setViewportSize({width, height: 760})
+        const links = await directories.locator('.addon-sites a').evaluateAll(async links => {
+          await document.fonts.ready
+          return links.map(link => {
+            const box = link.getBoundingClientRect()
+            const label = link.querySelector('span').getBoundingClientRect()
+            return {name: link.textContent, fits: label.left >= box.left && label.right <= box.right,
+              height: box.height, top: box.top}
+          })
+        })
+        assert.equal(links.length, 3)
+        for (const link of links) assert.ok(link.fits && link.height >= 44, path + ' ' + width + ' ' + link.name)
+        if (width >= 375) assert.equal(new Set(links.map(link => link.top)).size, 1, 'retain the wider grid')
+      }
+    }
+    await directories.context().close()
     for (const {width, platform, touch, os, javaScriptEnabled = true, reducedMotion = 'no-preference'} of [
       {width: 1440, platform: 'Windows', touch: 0, os: 'windows'},
       {width: 1440, platform: 'MacIntel', touch: 0, os: 'mac'},

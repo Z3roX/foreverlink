@@ -3,6 +3,7 @@ import json
 import math
 import re
 
+FARM_DAYS = 14
 NUM = 'number'
 TEXT = 'text'
 NULL_NUM = 'nullable number'

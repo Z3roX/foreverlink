@@ -29,7 +29,7 @@ from character_context import character_matches, number, split_character_key
 from forever_config import (DEFAULT_CONFIG, REGIONS, bag_keys, discover, discover_live, identity, load_config,
                             player_body, saved_body, saved_records)
 import processes
-from live_schema import DROP, SECTIONS, THREAT, project, project_market, project_upload
+from live_schema import DROP, FARM_DAYS, SECTIONS, THREAT, project, project_market, project_upload
 from state_files import NoRedirect, read_json, write_json
 RECORD = re.compile(r'FLK1 (\S+) (\d+) (\S+) (\d+)/(\d+) (\d+) (.*)$')
 PROBE = re.compile(r'FLK1 PROBE (\S+) sink=(\S+) t=(\d+)')
@@ -43,7 +43,6 @@ MAX_LINE = 1 << 20
 CHECKPOINT_VERSION = 3  # Bump when a change makes old parser state unsafe to resume.
 HELPER_RELEASE = Path(__file__).resolve().parents[1] / 'data' / 'helper-release.json'
 COMPANION_VERSION = json.loads(HELPER_RELEASE.read_text(encoding='utf-8'))['version']
-FARM_DAYS = 14
 FARM_BATCH = 1200
 COMPANION_SECTIONS = {'actionbars', 'macros', 'spellbook', 'pvp', 'achievements', 'collections'}
 OWNER_SECTIONS = {'equip', 'repair', 'stats', 'pet', 'auras', 'played', 'meta', 'auctions', 'auctionResults', 'auctionPending'} | COMPANION_SECTIONS
@@ -1022,7 +1021,9 @@ class CloudUploader(Uploader):
             wait = paused_for(self.pause)
             if not wait and error.code in (429, 503):
                 wait = retry_after(error)
-            if wait is not None and (wait > 0 or error.code in (429, 503)):
+                if wait is None:
+                    wait = 2  # First backoff when the shared pause file could not be written.
+            if wait > 0 or error.code in (429, 503):
                 self.retry_at = time.monotonic() + wait
                 self.next_attempt = self.retry_at
             raise

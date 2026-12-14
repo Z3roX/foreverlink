@@ -178,6 +178,45 @@ class CloudQuotaTests(unittest.TestCase):
             self.assertTrue(uploader.send(synthetic_live(3), b'{}', 'same'))
         self.assertTrue((self.root / 'cloud-pause').exists())
 
+    def test_urgent_checkpoint_backs_off_on_unhinted_throttle_across_uploaders(self):
+        attempts = []
+
+        def put(req, **_options):
+            attempts.append(req.selector)
+            if len(attempts) <= 2:
+                headers = {} if len(attempts) == 1 else {'Retry-After': 'invalid'}
+                raise HTTPError(req.full_url, 429, 'synthetic', headers, io.BytesIO(b'{}'))
+            return nullcontext(Mock(status=204, headers={}))
+
+        def checkpoint():
+            uploader = self.uploader(put)
+            uploader.force_checkpoint = True
+            return uploader.send(synthetic_live(1), b'{}', None)
+
+        with patch('live.time.time', return_value=1796400000) as clock, patch('sync.random.uniform', return_value=1):
+            for delay in (2, 4):
+                with self.assertRaises(HTTPError) as rejected:
+                    checkpoint()
+                rejected.exception.close()
+                clock.return_value += delay - 0.5
+                self.assertFalse(checkpoint())
+                clock.return_value += 0.5
+            self.assertTrue(checkpoint())
+        self.assertEqual(attempts, ['/live'] * 3)
+
+    def test_urgent_throttle_still_waits_when_pause_storage_is_unavailable(self):
+        uploader = self.uploader(Mock(side_effect=HTTPError(
+            'https://fixture.invalid/live', 429, 'synthetic', {}, io.BytesIO(b'{}'))))
+        uploader.force_checkpoint = True
+        uploader.pause = None
+        with patch('live.time.monotonic', return_value=100) as clock:
+            with self.assertRaises(HTTPError) as rejected:
+                uploader.send(synthetic_live(1), b'{}', None)
+            rejected.exception.close()
+            clock.return_value = 100.5
+            self.assertFalse(uploader.send(synthetic_live(1), b'{}', None))
+            uploader.open.assert_called_once()
+
     def test_snapshots_are_gzipped_once_cloud_advertises_it(self):
         config = Config(game=self.root, state_dir=self.root / 'state', origin=DEFAULT_CLOUD_ORIGIN, write_token=TOKEN,
                         cloud=True)

@@ -2,6 +2,9 @@
 import json
 import sqlite3
 import sys
+import time
+
+from live_schema import FARM_DAYS
 
 BATCH_ROWS = 160
 BATCH_BYTES = 192 * 1024
@@ -16,10 +19,41 @@ class HistoryOutbox:
             body TEXT NOT NULL, UNIQUE(kind, key)
         )''')
         self.batch = None
+        self.next_expiry = 0
+        self._expire_groups()
+
+    def _expire_groups(self):
+        now = time.time()
+        if now <= self.next_expiry:
+            return
+        # Scan on open and at the oldest group's deadline, never on every retry.
+        next_expiry = float('inf')
+        with self.db:
+            for seq, body in self.db.execute(
+                    """SELECT seq, body FROM events WHERE kind = 'combat' AND instr(body, '"raid":') > 0"""):
+                row = json.loads(body)
+                expiry = row['eventTime'] + FARM_DAYS * 86400
+                if expiry >= now:
+                    next_expiry = min(next_expiry, expiry)
+                    continue
+                del row['raid']
+                self.db.execute('UPDATE events SET body = ? WHERE seq = ?',
+                                (json.dumps(row, ensure_ascii=False, separators=(',', ':')), seq))
+                self.batch = None
+        self.next_expiry = next_expiry
 
     def capture(self, farm, combat):
+        self._expire_groups()
         if not (farm or combat):
             return
+        now = time.time()
+        for key, row in combat.items():
+            if 'raid' in row:
+                expiry = row['eventTime'] + FARM_DAYS * 86400
+                if expiry < now:
+                    combat[key] = {k: v for k, v in row.items() if k != 'raid'}
+                else:
+                    self.next_expiry = min(self.next_expiry, expiry)
         with self.db:
             # A re-read encounter that gained its group breakdown replaces a queued copy without one. The copy
             # gets a new sequence number, so an acknowledgement of a batch that held the old copy keeps it.
@@ -35,6 +69,7 @@ class HistoryOutbox:
             self.batch = None
 
     def attach(self, state):
+        self._expire_groups()
         if self.batch is None:
             groups = {}
             size, watermark = 0, 0

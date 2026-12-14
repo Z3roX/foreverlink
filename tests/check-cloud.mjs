@@ -180,6 +180,17 @@ const options = {
           return this.ctx.storage.getAlarm()
         }
         async runRetention() { await this.alarm(); return this.ctx.storage.getAlarm() }
+        async fixtureRaidRetention(now) {
+          const epoch = Date.now
+          try {
+            Date.now = () => now
+            await this.ctx.storage.deleteAlarm()
+            const next = await this.runRetention()
+            const {sql} = this.ctx.storage
+            return {next, rows: sql.exec('SELECT key FROM raid_event ORDER BY at').toArray().map(r => r.key),
+              daily: sql.exec('SELECT coalesce(sum(count),0) AS n FROM raid_event_daily').one().n}
+          } finally { Date.now = epoch }
+        }
         fixtureOldFarm(now) {
           const {sql} = this.ctx.storage
           sql.exec('CREATE TABLE farm_event (owner TEXT NOT NULL, key TEXT NOT NULL, at REAL NOT NULL, json TEXT NOT NULL, PRIMARY KEY (owner, key))')
@@ -4180,6 +4191,8 @@ await test('history keys in the companion\'s own shapes are stored, and a 20-mem
   const oversized = {...encounter, key: `3337:242:${Math.round(start * 1000) - 600_000}`, start: start - 600, eventTime: at - 670,
     raid: {...encounter.raid, players: Array.from({length: 40}, () => ({name: control(36), damage: 1})),
       spells: Array.from({length: 96}, (_, i) => [4000 + i, control(40)])}}
+  const stub = await f.account(owner.account_id)
+  const earlier = await stub.expire('account', {})
   const fight = await f.put('/live', owner.upload_token, {...live, farm, combat: {id: 'fixture-a', encounters: [encounter, oversized]}})
   assert.equal(fight.status, 204)
   assert.equal(fight.headers.get('X-ForeverLink-History-Excluded'), '1')
@@ -4190,6 +4203,13 @@ await test('history keys in the companion\'s own shapes are stored, and a 20-mem
   assert.equal(group.otherEncounters.length, 0)
   assert.equal(group.players.length + (group.nextOffset ? 5 : 0), 20)
   assert.ok(!/Member\d/.test(JSON.stringify(group)), 'anonymous view replaces every name')
+  assert.equal(await stub.expire('account', {}), earlier, 'preserve earlier account alarm')
+  const expires = encounter.eventTime * 1000 + 14 * day
+  assert.equal(await stub.runRetention(), expires + 1, 'wake for group expiry before the idle deadline')
+  const after = await stub.fixtureRaidRetention(expires + 1)
+  assert.deepEqual(after.rows, [], 'expired group physically deleted without another upload')
+  assert.equal(after.daily, 0)
+  assert.ok(after.next > expires + 70 * day, 'account idle deadline survives group expiry')
 }))
 
 await test('enrollment pressure pauses new accounts on both origins while existing tools remain available', () => runtime(async f => {

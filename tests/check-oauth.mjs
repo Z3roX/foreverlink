@@ -19,6 +19,18 @@ const options = {
       export default worker
       export class LiveState extends Base {
         writes() { return this.ctx.storage.sql.exec('SELECT total_changes() AS n').one().n }
+        async raidRetention(now) {
+          if (now) {
+            const epoch = Date.now
+            try {
+              Date.now = () => now
+              await this.ctx.storage.deleteAlarm()
+              await this.alarm()
+            } finally { Date.now = epoch }
+          }
+          return {next: await this.ctx.storage.getAlarm(),
+            count: this.ctx.storage.sql.exec('SELECT count(*) AS n FROM raid_event').one().n}
+        }
         seedNews(doc) { this.replace('n', JSON.stringify(doc)) }
         seedReference(region, doc) { this.replace('t' + region, JSON.stringify(doc)) }
         seedLegacy(doc) {
@@ -359,6 +371,13 @@ try {
   assert.equal((await post('/live', {...liveState, combat: {id: 'test', encounters: [{...summaryOnly, raid: encounter.raid}]}},
     headers, 'PUT')).status, 204)
   assert.equal((await stub.getRaid('test', '1:9:rebuilt')).encounters.find(row => row.key === '1:9:rebuilt').raid.players.length, 2)
+  const expiry = Math.floor(at * 1000) + 14 * 86400_000 + 1
+  const scheduled = await stub.raidRetention()
+  assert.equal(scheduled.count, 2)
+  assert.equal(scheduled.next, expiry - 5000, 'wake at the earlier rebuilt encounter expiry')
+  const partial = await stub.raidRetention(expiry - 5000)
+  assert.equal(partial.count, 1)
+  assert.equal(partial.next, expiry, 'keep the unexpired group and wake at its own deadline')
   assert.equal((await stub.getCombat('test')).encounters.filter(row => row.duration === 20).length, 2)
   const news = ns.get(ns.idFromName('official-news-US'))
   const fixtureNewsUrl = 'https://us.forums.blizzard.com/en/wow/t/987654321/1'
@@ -381,6 +400,13 @@ try {
   assert.equal((await stub.getRaid('test')).encounters.length, 10)
   assert.equal((await stub.getRaid('test', '1:9:123')).encounters.length, 10, 'evicted encounters are gone from both tables')
   assert.equal((await stub.get(false)).combat, undefined)
+  const rescheduled = await stub.raidRetention(expiry)
+  assert.equal(rescheduled.next, expiry + 1000)
+  assert.equal(rescheduled.count, 256)
+  const expired = await stub.raidRetention(expiry + 1000)
+  assert.equal(expired.next, null)
+  assert.equal(expired.count, 0)
+  assert.equal((await stub.getCombat('test')).encounters.length, 256, 'group expiry leaves owner summaries intact')
   console.log('Live state: Durable Object write/read, write-only credential, quests and quest_chain tools passed.')
   console.log('Farm history: retry, state replacement, retention, size cap and MCP reads passed.')
   console.log('Companion: tool discovery, optional loadout, owner combat retention and PvP passed.')
